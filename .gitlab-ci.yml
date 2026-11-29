@@ -1,0 +1,21 @@
+# Push to master → rebuild changed games; deploy to platform only if
+# package.json#version is new (skip if label already exists).
+# CI/CD variables: DVOR_API_KEY (masked), optional DVOR_API_URL
+
+stages:
+  - deploy
+
+deploy-games:
+  stage: deploy
+  image: node:22-bookworm
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+  variables:
+    GIT_DEPTH: "0"
+  before_script:
+    - corepack enable
+    - corepack prepare pnpm@10.27.0 --activate
+    - pnpm install --frozen-lockfile
+  script:
+    - pnpm run ci:deploy
+  # DVOR_API_KEY must be set in GitLab → Settings → CI/CD → Variables

@@ -96,12 +96,6 @@ body.in-match #app {
   text-shadow: 0 2px 0 #0006;
 }
 
-#lobby-player {
-  margin: 0.5rem 0 0;
-  color: var(--muted);
-  font-size: 1.1rem;
-}
-
 .btn-share {
   appearance: none;
   display: inline-flex;
@@ -960,11 +954,6 @@ body.in-match #cancel-wait:not([hidden]) {
     display: flex;
     flex-direction: column;
     gap: 0.85rem;
-  }
-
-  /* Кнопка «В бой» сразу на экране, рейтинг ниже. */
-  .lobby-card--action {
-    order: -1;
   }
 
   .lobby-head h1 {

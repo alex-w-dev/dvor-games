@@ -1,7 +1,6 @@
 (function () {
   const lobbyEl = document.getElementById("lobby");
   const matchEl = document.getElementById("match");
-  const lobbyPlayer = document.getElementById("lobby-player");
   const lobbyStatus = document.getElementById("lobby-status");
   const myStatsEl = document.getElementById("my-stats");
   const boardRatingEl = document.getElementById("board-rating");
@@ -922,7 +921,7 @@
   (async () => {
     showLobby();
     if (typeof PlatformSDK === "undefined") {
-      lobbyPlayer.textContent = "SDK не загрузился";
+      setLobbyStatus("SDK не загрузился");
       return;
     }
     try {
@@ -932,9 +931,6 @@
       meName =
         (player && (player.username || player.displayName || player.name)) ||
         (meId ? "Игрок " + meId.slice(0, 6) : "Гость");
-      lobbyPlayer.textContent = meId
-        ? "Вы вошли как " + meName
-        : "Гость — войдите в аккаунт";
       if (shareOpenBtn) shareOpenBtn.hidden = false;
       joinBtn.disabled = !meId;
       if (!meId) setLobbyStatus("Для матча нужен вход на платформе.");
@@ -950,8 +946,7 @@
       }
       await refreshLobbyStats();
     } catch (e) {
-      lobbyPlayer.textContent =
-        "Ошибка SDK: " + (e && e.message ? e.message : e);
+      setLobbyStatus("Ошибка SDK: " + (e && e.message ? e.message : e));
     }
   })();
 })();

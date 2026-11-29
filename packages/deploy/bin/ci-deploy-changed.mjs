@@ -8,6 +8,7 @@
  *   DVOR_API_KEY   required (admin key: release → approve → publish)
  *   DVOR_API_URL   default https://dvor-play.ru/main-api
  *   GITHUB_EVENT_BEFORE / GITHUB_SHA  optional (GitHub Actions)
+ *   CI_COMMIT_BEFORE_SHA / CI_COMMIT_SHA  optional (GitLab CI)
  */
 import { execSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -41,8 +42,12 @@ function listGameDirs() {
 }
 
 function resolveDiffRange() {
-  const before = process.env.GITHUB_EVENT_BEFORE || "";
-  const sha = process.env.GITHUB_SHA || "";
+  const before =
+    process.env.GITHUB_EVENT_BEFORE ||
+    process.env.CI_COMMIT_BEFORE_SHA ||
+    "";
+  const sha =
+    process.env.GITHUB_SHA || process.env.CI_COMMIT_SHA || "";
   if (
     before &&
     sha &&

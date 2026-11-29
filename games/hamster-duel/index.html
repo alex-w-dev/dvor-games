@@ -15,13 +15,23 @@
       <section id="lobby" class="screen">
         <header class="lobby-head">
           <h1>Дуэль хомячков</h1>
-          <p id="lobby-player">загрузка…</p>
           <button type="button" id="share-open" class="btn-share" hidden>
             Поделиться
           </button>
         </header>
 
         <div class="lobby-body">
+          <div class="lobby-card lobby-card--action">
+            <p id="my-stats" class="my-stats muted">Ваша статистика загрузится после входа.</p>
+            <div class="color-picker" id="color-picker">
+              <p class="color-picker__label">Цвет позиции</p>
+              <div class="color-swatches" id="color-swatches"></div>
+              <p id="color-status" class="muted"></p>
+            </div>
+            <button type="button" id="join" disabled>В бой</button>
+            <p id="lobby-status" class="muted"></p>
+          </div>
+
           <div class="lobby-rankings">
             <div class="lobby-card">
               <h2>Рейтинг</h2>
@@ -35,17 +45,6 @@
               <ol id="board-rating" class="champions"></ol>
               <p id="board-rating-empty" class="muted">Пока пусто.</p>
             </div>
-          </div>
-
-          <div class="lobby-card lobby-card--action">
-            <p id="my-stats" class="my-stats muted">Ваша статистика загрузится после входа.</p>
-            <div class="color-picker" id="color-picker">
-              <p class="color-picker__label">Цвет позиции</p>
-              <div class="color-swatches" id="color-swatches"></div>
-              <p id="color-status" class="muted"></p>
-            </div>
-            <button type="button" id="join" disabled>В бой</button>
-            <p id="lobby-status" class="muted"></p>
           </div>
         </div>
       </section>

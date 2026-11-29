@@ -48,12 +48,14 @@ alwaysApply: true
 
 Образец: `.env.example`.
 
-## CI (GitHub Actions)
+## CI (GitLab CI / GitHub Actions)
 
 - На `push` в `master`: `pnpm run ci:deploy` — только игры с изменениями в `games/<name>/`.
 - Версия — **только** поле `version` из `package.json` игры (то же, что на платформе при ручной загрузке). Не генерируется.
-- Если метка уже есть на сервере — skip. Если слотов 3 — удаляется самая старая неопубликованная.
-- Secret: `DVOR_API_KEY` (для publish в `/play` — ключ admin-аккаунта).
+- Если метка уже есть на сервере — skip (версия не обновилась). Если метка новая — build + release на платформу (submit/publish).
+- Если слотов 3 — удаляется самая старая неопубликованная.
+- Secret/variable: `DVOR_API_KEY` (для publish в `/play` — ключ admin-аккаунта); опционально `DVOR_API_URL`.
+- Конфиги: `.gitlab-ci.yml`, `.github/workflows/deploy-games.yml`.
 - Чтобы выкатить игру: подними `version` в её `package.json` и закоммить изменения в `games/<name>/`.
 
 ## Требования к zip
