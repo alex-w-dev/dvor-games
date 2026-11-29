@@ -1,0 +1,255 @@
+:root {
+  --bg: #1a1d23;
+  --panel: #242830;
+  --text: #e8eaed;
+  --muted: #9aa0a6;
+  --accent: #5b9fd4;
+  --border: #3a3f4a;
+  --danger: #c75c5c;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+
+#app {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 2rem;
+}
+
+header {
+  margin-bottom: 1rem;
+}
+
+h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.5rem;
+  font-weight: 650;
+}
+
+h2 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.muted {
+  color: var(--muted);
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin: 0 0 0.75rem;
+  line-height: 1.4;
+}
+
+.badge {
+  display: inline-block;
+  margin-top: 0.5rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 4px;
+  background: var(--border);
+  font-size: 0.8rem;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.badge.lobby {
+  background: #2d4a3e;
+  color: #a8e0c0;
+}
+
+.badge.match {
+  background: #3d3a2d;
+  color: #e0d4a8;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+input[type="number"],
+input[type="text"] {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.95rem;
+  min-width: 8rem;
+}
+
+input[type="text"] {
+  flex: 1;
+  min-width: 12rem;
+}
+
+button {
+  background: var(--accent);
+  color: #0d1117;
+  border: none;
+  border-radius: 6px;
+  padding: 0.5rem 0.85rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+button:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+
+#btn-leave,
+#btn-end {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+#btn-end {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.slider-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.9rem;
+}
+
+.slider-hitbox {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.8rem 0;
+  margin: -0.8rem 0;
+  touch-action: none;
+}
+
+.zone-tag {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  background: var(--border);
+}
+
+.slider-block[data-zone="ok"] .zone-tag {
+  background: #2d4a3e;
+  color: #a8e0c0;
+}
+
+.slider-block[data-zone="warn"] .zone-tag {
+  background: #4a452d;
+  color: #e0d4a8;
+}
+
+.slider-block[data-zone="limit"] .zone-tag {
+  background: #5a3a20;
+  color: #f0b080;
+}
+
+.slider-block[data-zone="crash"] .zone-tag {
+  background: #5a2424;
+  color: #f0a0a0;
+}
+
+input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.slider-block[data-zone="crash"] input[type="range"] {
+  accent-color: var(--danger);
+}
+
+.slider-block[data-zone="limit"] input[type="range"],
+.slider-block[data-zone="warn"] input[type="range"] {
+  accent-color: #d4a85b;
+}
+
+.slider-marks {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.slider-marks .mark-limit {
+  text-align: center;
+  color: #d4a85b;
+}
+
+.slider-marks span:last-child {
+  text-align: right;
+  color: #f0a0a0;
+}
+
+#state-view {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.85em;
+}

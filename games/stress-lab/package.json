@@ -1,0 +1,22 @@
+{
+  "name": "@games/stress-lab",
+  "private": true,
+  "version": "0.2.5",
+  "dvor": {
+    "slug": "stress-lab",
+    "icon": "assets/icon-512.png",
+    "card": {
+      "seoDescription": "Stress Lab — тестовая комната для проверки памяти и CPU match-runtime.",
+      "shortDescription": "Тест памяти и CPU лобби/матча",
+      "description": "Внутренняя лаборатория: лобби и матч с контролами заполнения state и нагрузки onTick. Для проверки мониторинга ресурсов платформы.",
+      "howToPlay": "Войдите в лобби, задайте memKb и cpuWork, смотрите шкалы в админке «Память». При желании стартуйте матч на одного."
+    }
+  },
+  "scripts": {
+    "build": "node ../../packages/deploy/bin/copy-static.mjs",
+    "deploy": "dvor-deploy"
+  },
+  "devDependencies": {
+    "@dvor-games/deploy": "workspace:*"
+  }
+}

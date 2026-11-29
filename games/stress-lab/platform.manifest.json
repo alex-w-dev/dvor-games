@@ -1,0 +1,8 @@
+{
+  "modes": ["lab"],
+  "minPlayers": 1,
+  "maxPlayers": 8,
+  "tickRate": 20,
+  "hasLobby": true,
+  "capabilities": ["lobby", "match"]
+}

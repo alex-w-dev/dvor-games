@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Stress Lab</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script src="https://dvor-play.ru/sdk.js"></script>
+  </head>
+  <body>
+    <main id="app">
+      <header>
+        <h1>Stress Lab</h1>
+        <p id="player" class="muted">загрузка…</p>
+        <p id="phase" class="badge">offline</p>
+      </header>
+
+      <section class="panel">
+        <h2>Подключение</h2>
+        <div class="row">
+          <button type="button" id="btn-lobby" disabled>В лобби</button>
+          <button type="button" id="btn-leave" disabled>Выйти</button>
+          <button type="button" id="btn-match" disabled>Старт матча</button>
+          <button type="button" id="btn-end" hidden>Завершить матч</button>
+        </div>
+        <p id="status" class="muted"></p>
+      </section>
+
+      <section class="panel">
+        <h2>Sync pad (state)</h2>
+        <p class="hint">
+          Строка в <code>ctx.sync.shared</code>. На ≈⅔ — бюджет 512&nbsp;KB,
+          правее — <code>state_too_large</code>. В админке — шкала sync.
+        </p>
+        <div class="slider-block" data-zone="ok" id="sync-block">
+          <div class="slider-head">
+            <span id="sync-label">0 KB</span>
+            <span id="sync-zone" class="zone-tag">ok</span>
+          </div>
+          <div class="slider-hitbox" id="sync-slider-hitbox">
+            <input
+              id="sync-slider"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="0"
+              disabled
+            />
+          </div>
+          <div class="slider-marks" aria-hidden="true">
+            <span>0</span>
+            <span class="mark-limit">~500 KB ≈⅔</span>
+            <span>crash</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Heap (isolate)</h2>
+        <p class="hint">
+          Массивы только в куче скрипта (лимит 64&nbsp;MB). Sync наружу —
+          метаданные. В админке — шкала heap.
+        </p>
+        <div class="slider-block" data-zone="ok" id="mem-block">
+          <div class="slider-head">
+            <span id="mem-label">0 MB</span>
+            <span id="mem-zone" class="zone-tag">ok</span>
+          </div>
+          <div class="slider-hitbox" id="mem-slider-hitbox">
+            <input
+              id="mem-slider"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="0"
+              disabled
+            />
+          </div>
+          <div class="slider-marks" aria-hidden="true">
+            <span>0</span>
+            <span class="mark-limit">64 MB ≈⅔</span>
+            <span>crash</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>CPU (onTick)</h2>
+        <p class="hint">
+          На ≈⅔ — hard budget ~40&nbsp;ms (×3 overrun → abort). Правее —
+          гарантированный <code>tick_budget</code>. Soft ~10&nbsp;ms раньше.
+        </p>
+        <div class="slider-block" data-zone="ok" id="cpu-block">
+          <div class="slider-head">
+            <span id="cpu-label">0 work</span>
+            <span id="cpu-zone" class="zone-tag">ok</span>
+          </div>
+          <div class="slider-hitbox" id="cpu-slider-hitbox">
+            <input
+              id="cpu-slider"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value="0"
+              disabled
+            />
+          </div>
+          <div class="slider-marks" aria-hidden="true">
+            <span>0</span>
+            <span class="mark-limit">hard ≈⅔</span>
+            <span>crash</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Заметка (синк клиент → сервер)</h2>
+        <div class="row">
+          <input
+            id="note"
+            type="text"
+            maxlength="200"
+            placeholder="текст уйдёт в sync.shared.note"
+            disabled
+          />
+          <button type="button" id="btn-note" disabled>Сохранить</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>State с сервера</h2>
+        <pre id="state-view">—</pre>
+      </section>
+    </main>
+    <script src="./app.js"></script>
+  </body>
+</html>
