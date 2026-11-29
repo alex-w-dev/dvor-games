@@ -1,3 +1,6 @@
+var state = {};
+function pushShared(ctx) { ctx.sync.shared.set(state); }
+
 var COUNTDOWN_SEC = 5;
 var MATCH_SEC = 30;
 var SPAWN_MIN = 0.35;
@@ -9,7 +12,7 @@ var FRENZY_START_SEC = 10;
 var FRENZY_MAX_SEC = 5;
 var FRENZY_SPEED_MAX = 1.5;
 
-/** Возраст «недавнего удара» по клетке (сек); вне ctx.state — не уходит клиентам. */
+/** Возраст «недавнего удара» по клетке (сек); вне state — не уходит клиентам. */
 var lateByCell = emptyLateCells();
 
 function emptyCells() {
@@ -37,15 +40,15 @@ function connectedIds(ctx) {
 }
 
 function syncNames(ctx) {
-  if (!ctx.state.names) ctx.state.names = {};
+  if (!state.names) state.names = {};
   connectedPlayers(ctx).forEach(function (p) {
-    ctx.state.names[p.id] = playerLabel(ctx, p.id);
+    state.names[p.id] = playerLabel(ctx, p.id);
   });
 }
 
 function bothSidesConnected(ctx) {
-  var left = ctx.state.sides && ctx.state.sides.left;
-  var right = ctx.state.sides && ctx.state.sides.right;
+  var left = state.sides && state.sides.left;
+  var right = state.sides && state.sides.right;
   if (!left || !right) return false;
   var pl = ctx.players.get(left);
   var pr = ctx.players.get(right);
@@ -53,29 +56,29 @@ function bothSidesConnected(ctx) {
 }
 
 function startCountdown(ctx) {
-  if (ctx.state.phase !== "waiting") return;
-  var left = ctx.state.sides && ctx.state.sides.left;
-  var right = ctx.state.sides && ctx.state.sides.right;
+  if (state.phase !== "waiting") return;
+  var left = state.sides && state.sides.left;
+  var right = state.sides && state.sides.right;
   if (!left || !right) {
     var ids = connectedIds(ctx);
     if (ids.length < 2) return;
     left = ids[0];
     right = ids[1];
-    ctx.state.sides = { left: left, right: right };
+    state.sides = { left: left, right: right };
   } else if (!bothSidesConnected(ctx)) {
     return;
   }
   syncNames(ctx);
-  ctx.state.phase = "countdown";
-  ctx.state.countdownLeft = COUNTDOWN_SEC;
-  ctx.state.timeLeft = MATCH_SEC;
-  ctx.state.cells = emptyCells();
+  state.phase = "countdown";
+  state.countdownLeft = COUNTDOWN_SEC;
+  state.timeLeft = MATCH_SEC;
+  state.cells = emptyCells();
   lateByCell = emptyLateCells();
-  ctx.state.spawnIn = 0.2;
-  ctx.state.nextMoleId = 1;
-  ctx.state.winnerId = null;
-  ctx.state.reason = null;
-  ctx.state.endArmed = false;
+  state.spawnIn = 0.2;
+  state.nextMoleId = 1;
+  state.winnerId = null;
+  state.reason = null;
+  state.endArmed = false;
   ctx.log("countdown start", left, right);
 }
 
@@ -154,9 +157,9 @@ function recordMatchStats(ctx) {
   if (!ctx.game || !ctx.game.getData || !ctx.game.setData) {
     return Promise.resolve();
   }
-  var left = ctx.state.sides && ctx.state.sides.left;
-  var right = ctx.state.sides && ctx.state.sides.right;
-  var winnerId = ctx.state.winnerId;
+  var left = state.sides && state.sides.left;
+  var right = state.sides && state.sides.right;
+  var winnerId = state.winnerId;
   var ids = [];
   if (left) ids.push(left);
   if (right && right !== left) ids.push(right);
@@ -167,7 +170,7 @@ function recordMatchStats(ctx) {
 
   ids.forEach(function (playerId) {
     chain = chain.then(function () {
-      var matchScore = (ctx.state.scores[playerId] || 0) | 0;
+      var matchScore = (state.scores[playerId] || 0) | 0;
       var won = winnerId && playerId === winnerId ? 1 : 0;
       var name = playerLabel(ctx, playerId);
       return ctx.player.getData(playerId).then(function (data) {
@@ -221,29 +224,29 @@ function recordMatchStats(ctx) {
 }
 
 function finish(ctx, reason) {
-  if (ctx.state.phase === "ended") return;
-  ctx.state.phase = "ended";
-  ctx.state.reason = reason;
-  ctx.state.cells = emptyCells();
-  ctx.state.endArmed = false;
-  ctx.state.statsReady = false;
-  var left = ctx.state.sides.left;
-  var right = ctx.state.sides.right;
-  var sl = (ctx.state.scores[left] || 0) | 0;
-  var sr = (ctx.state.scores[right] || 0) | 0;
+  if (state.phase === "ended") return;
+  state.phase = "ended";
+  state.reason = reason;
+  state.cells = emptyCells();
+  state.endArmed = false;
+  state.statsReady = false;
+  var left = state.sides.left;
+  var right = state.sides.right;
+  var sl = (state.scores[left] || 0) | 0;
+  var sr = (state.scores[right] || 0) | 0;
   if (reason === "opponent_left") {
     var ids = connectedIds(ctx);
-    ctx.state.winnerId = ids.length === 1 ? ids[0] : null;
+    state.winnerId = ids.length === 1 ? ids[0] : null;
   } else if (sl > sr) {
-    ctx.state.winnerId = left;
+    state.winnerId = left;
   } else if (sr > sl) {
-    ctx.state.winnerId = right;
+    state.winnerId = right;
   } else {
-    ctx.state.winnerId = null;
+    state.winnerId = null;
   }
-  ctx.log("match end", reason, ctx.state.winnerId);
+  ctx.log("match end", reason, state.winnerId);
   recordMatchStats(ctx).then(function () {
-    ctx.state.statsReady = true;
+    state.statsReady = true;
   });
   // Не зовём match.end здесь: сначала уйдёт state с phase=ended (после onTick),
   // после записи статистики закроем комнату.
@@ -255,7 +258,7 @@ function randRange(a, b) {
 
 /** 1 → 1.5: с 10 с до 5 с до конца плавно, дальше максимум. */
 function frenzySpeed(ctx) {
-  var t = ctx.state.timeLeft || 0;
+  var t = state.timeLeft || 0;
   if (t > FRENZY_START_SEC) return 1;
   if (t <= FRENZY_MAX_SEC) return FRENZY_SPEED_MAX;
   return (
@@ -268,24 +271,24 @@ function frenzySpeed(ctx) {
 function spawnMole(ctx) {
   var free = [];
   for (var i = 0; i < 9; i++) {
-    if (!ctx.state.cells[i]) free.push(i);
+    if (!state.cells[i]) free.push(i);
   }
   if (!free.length) return;
   var cell = free[(Math.random() * free.length) | 0];
-  var id = ctx.state.nextMoleId++;
+  var id = state.nextMoleId++;
   var scale = 1 / frenzySpeed(ctx);
-  ctx.state.cells[cell] = {
+  state.cells[cell] = {
     id: id,
     ttl: randRange(MOLE_TTL_MIN, MOLE_TTL_MAX) * scale,
   };
-  ctx.state.spawnIn = randRange(SPAWN_MIN, SPAWN_MAX) * scale;
+  state.spawnIn = randRange(SPAWN_MIN, SPAWN_MAX) * scale;
 }
 
 globalThis.hooks = {
   onCreate: function (ctx, options) {
     lateByCell = emptyLateCells();
     var sides = sidesFromOptions(options || {});
-    ctx.state = {
+    state = {
       phase: "waiting",
       countdownLeft: COUNTDOWN_SEC,
       timeLeft: MATCH_SEC,
@@ -301,8 +304,8 @@ globalThis.hooks = {
       reason: null,
       endArmed: false,
     };
-    if (sides.left) ctx.state.scores[sides.left] = 0;
-    if (sides.right) ctx.state.scores[sides.right] = 0;
+    if (sides.left) state.scores[sides.left] = 0;
+    if (sides.right) state.scores[sides.right] = 0;
     ctx.log(
       "hamster-duel created",
       sides.fromLobby ? "fromLobby" : "open",
@@ -312,64 +315,65 @@ globalThis.hooks = {
   },
 
   onJoin: function (ctx, player) {
-    ctx.state.scores[player.id] = ctx.state.scores[player.id] || 0;
-    if (!ctx.state.colors) ctx.state.colors = {};
-    ctx.state.colors[player.id] = ctx.state.colors[player.id] || "red";
-    if (!ctx.state.names) ctx.state.names = {};
-    ctx.state.names[player.id] = playerLabel(ctx, player.id);
-    if (!ctx.state.sides) ctx.state.sides = { left: null, right: null };
+    state.scores[player.id] = state.scores[player.id] || 0;
+    if (!state.colors) state.colors = {};
+    state.colors[player.id] = state.colors[player.id] || "red";
+    if (!state.names) state.names = {};
+    state.names[player.id] = playerLabel(ctx, player.id);
+    if (!state.sides) state.sides = { left: null, right: null };
     // Open match room: seat first/second. Lobby-started: sides already frozen.
-    if (ctx.state.phase === "waiting" && !ctx.state.fromLobby) {
-      if (!ctx.state.sides.left) {
-        ctx.state.sides.left = player.id;
+    if (state.phase === "waiting" && !state.fromLobby) {
+      if (!state.sides.left) {
+        state.sides.left = player.id;
       } else if (
-        !ctx.state.sides.right &&
-        ctx.state.sides.left !== player.id
+        !state.sides.right &&
+        state.sides.left !== player.id
       ) {
-        ctx.state.sides.right = player.id;
+        state.sides.right = player.id;
       }
     }
     if (ctx.player && ctx.player.getData) {
       ctx.player.getData(player.id).then(function (data) {
         var color =
           data && typeof data.sideColor === "string" ? data.sideColor : "red";
-        if (!ctx.state.colors) ctx.state.colors = {};
-        ctx.state.colors[player.id] = color;
+        if (!state.colors) state.colors = {};
+        state.colors[player.id] = color;
+        pushShared(ctx);
       });
     }
     var n = connectedIds(ctx).length;
-    ctx.log("join", player.id, "connected=" + n, "phase=" + ctx.state.phase);
-    if (ctx.state.phase === "waiting") {
+    ctx.log("join", player.id, "connected=" + n, "phase=" + state.phase);
+    if (state.phase === "waiting") {
       startCountdown(ctx);
     }
   },
 
   onLeave: function (ctx, player) {
     ctx.log("leave", player.id);
-    if (ctx.state.phase === "countdown" || ctx.state.phase === "playing") {
+    if (state.phase === "countdown" || state.phase === "playing") {
       finish(ctx, "opponent_left");
       return;
     }
-    if (ctx.state.phase === "waiting") {
-      delete ctx.state.scores[player.id];
-      if (ctx.state.colors) delete ctx.state.colors[player.id];
-      if (ctx.state.names) delete ctx.state.names[player.id];
-      if (ctx.state.sides) {
-        if (ctx.state.sides.left === player.id) ctx.state.sides.left = null;
-        if (ctx.state.sides.right === player.id) ctx.state.sides.right = null;
-        if (!ctx.state.sides.left && ctx.state.sides.right) {
-          ctx.state.sides.left = ctx.state.sides.right;
-          ctx.state.sides.right = null;
+    if (state.phase === "waiting") {
+      delete state.scores[player.id];
+      if (state.colors) delete state.colors[player.id];
+      if (state.names) delete state.names[player.id];
+      if (state.sides) {
+        if (state.sides.left === player.id) state.sides.left = null;
+        if (state.sides.right === player.id) state.sides.right = null;
+        if (!state.sides.left && state.sides.right) {
+          state.sides.left = state.sides.right;
+          state.sides.right = null;
         }
       }
     }
   },
 
   onMessage: function (ctx, player, type, payload) {
-    if (type !== "hit" || ctx.state.phase !== "playing") return;
+    if (type !== "hit" || state.phase !== "playing") return;
     var cell = payload && typeof payload.cell === "number" ? payload.cell | 0 : -1;
     if (cell < 0 || cell > 8) return;
-    var mole = ctx.state.cells[cell];
+    var mole = state.cells[cell];
     if (!mole) {
       var age = lateByCell[cell];
       if (age != null && age <= LATE_WINDOW_SEC) {
@@ -380,21 +384,21 @@ globalThis.hooks = {
       }
       return;
     }
-    ctx.state.cells[cell] = null;
+    state.cells[cell] = null;
     lateByCell[cell] = 0;
-    ctx.state.scores[player.id] = ((ctx.state.scores[player.id] || 0) | 0) + 1;
+    state.scores[player.id] = ((state.scores[player.id] || 0) | 0) + 1;
   },
 
   onTick: function (ctx, dt) {
-    var phase = ctx.state.phase;
+    var phase = state.phase;
 
     if (phase === "ended") {
-      if (!ctx.state.endArmed) {
-        ctx.state.endArmed = true;
+      if (!state.endArmed) {
+        state.endArmed = true;
         return;
       }
-      if (!ctx.state.statsReady) return;
-      ctx.match.end(ctx.state.reason || "ended");
+      if (!state.statsReady) return;
+      ctx.match.end(state.reason || "ended");
       return;
     }
 
@@ -413,12 +417,12 @@ globalThis.hooks = {
     }
 
     if (phase === "countdown") {
-      ctx.state.countdownLeft -= dt;
-      if (ctx.state.countdownLeft <= 0) {
-        ctx.state.countdownLeft = 0;
-        ctx.state.phase = "playing";
-        ctx.state.timeLeft = MATCH_SEC;
-        ctx.state.spawnIn = 0.15;
+      state.countdownLeft -= dt;
+      if (state.countdownLeft <= 0) {
+        state.countdownLeft = 0;
+        state.phase = "playing";
+        state.timeLeft = MATCH_SEC;
+        state.spawnIn = 0.15;
         ctx.log("playing");
       }
       return;
@@ -426,14 +430,14 @@ globalThis.hooks = {
 
     if (phase !== "playing") return;
 
-    ctx.state.timeLeft -= dt;
-    if (ctx.state.timeLeft < 0) ctx.state.timeLeft = 0;
+    state.timeLeft -= dt;
+    if (state.timeLeft < 0) state.timeLeft = 0;
 
     for (var i = 0; i < 9; i++) {
-      var m = ctx.state.cells[i];
+      var m = state.cells[i];
       if (!m) continue;
       m.ttl -= dt;
-      if (m.ttl <= 0) ctx.state.cells[i] = null;
+      if (m.ttl <= 0) state.cells[i] = null;
     }
 
     for (var j = 0; j < 9; j++) {
@@ -442,11 +446,12 @@ globalThis.hooks = {
       if (lateByCell[j] > LATE_WINDOW_SEC) lateByCell[j] = null;
     }
 
-    ctx.state.spawnIn -= dt * frenzySpeed(ctx);
-    if (ctx.state.spawnIn <= 0) spawnMole(ctx);
+    state.spawnIn -= dt * frenzySpeed(ctx);
+    if (state.spawnIn <= 0) spawnMole(ctx);
 
-    if (ctx.state.timeLeft <= 0) {
+    if (state.timeLeft <= 0) {
       finish(ctx, "time");
     }
+    pushShared(ctx);
   },
 };

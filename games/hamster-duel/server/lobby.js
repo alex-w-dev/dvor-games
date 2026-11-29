@@ -1,3 +1,6 @@
+var state = {};
+function pushShared(ctx) { ctx.sync.shared.set(state); }
+
 var FREE_COLORS = ["red", "blue", "green"];
 var PAID_COLOR = "black";
 var ALL_COLORS = FREE_COLORS.concat([PAID_COLOR]);
@@ -31,7 +34,7 @@ function normalizeColors(data, payload) {
 
 function searchingIds(ctx) {
   var out = [];
-  var map = ctx.state.searching || {};
+  var map = state.searching || {};
   ctx.players.keys().forEach(function (id) {
     if (!map[id]) return;
     var p = ctx.players.get(id);
@@ -41,14 +44,14 @@ function searchingIds(ctx) {
 }
 
 function tryStartDuel(ctx) {
-  if (ctx.state.starting) return;
+  if (state.starting) return;
   var ids = searchingIds(ctx);
   if (ids.length < 2) return;
   var a = ids[0];
   var b = ids[1];
-  ctx.state.starting = true;
-  delete ctx.state.searching[a];
-  delete ctx.state.searching[b];
+  state.starting = true;
+  delete state.searching[a];
+  delete state.searching[b];
   ctx.log("start duel", a, b);
   ctx.match.start({
     players: [a, b],
@@ -58,13 +61,15 @@ function tryStartDuel(ctx) {
     ],
     data: { mode: "duel" },
   });
-  ctx.state.starting = false;
+  state.starting = false;
+  pushShared(ctx);
   ctx.broadcast("queue_update", { searching: searchingIds(ctx).length });
 }
 
 globalThis.hooks = {
   onCreate: function (ctx) {
-    ctx.state = { searching: {} };
+    state = { searching: {} };
+    pushShared(ctx);
     ctx.log("hamster-duel lobby created");
   },
 
@@ -73,20 +78,23 @@ globalThis.hooks = {
   },
 
   onLeave: function (ctx, player) {
-    if (ctx.state.searching) delete ctx.state.searching[player.id];
+    if (state.searching) delete state.searching[player.id];
+    pushShared(ctx);
     ctx.log("lobby leave", player.id);
   },
 
   onMessage: function (ctx, player, type, payload) {
     if (type === "queue") {
-      ctx.state.searching[player.id] = true;
+      state.searching[player.id] = true;
+      pushShared(ctx);
       ctx.send(player.id, "queue_ok", {});
       ctx.broadcast("queue_update", { searching: searchingIds(ctx).length });
       tryStartDuel(ctx);
       return;
     }
     if (type === "cancel_queue") {
-      delete ctx.state.searching[player.id];
+      delete state.searching[player.id];
+      pushShared(ctx);
       ctx.send(player.id, "queue_cancelled", {});
       ctx.broadcast("queue_update", { searching: searchingIds(ctx).length });
       return;
@@ -120,5 +128,6 @@ globalThis.hooks = {
 
   onTick: function (ctx) {
     tryStartDuel(ctx);
+    pushShared(ctx);
   },
 };

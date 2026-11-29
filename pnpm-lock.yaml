@@ -58,6 +58,12 @@ importers:
         specifier: ^7.1.7
         version: 7.3.8(@types/node@24.19.2)
 
+  games/stress-lab:
+    devDependencies:
+      '@dvor-games/deploy':
+        specifier: workspace:*
+        version: link:../../packages/deploy
+
   packages/deploy:
     dependencies:
       adm-zip:

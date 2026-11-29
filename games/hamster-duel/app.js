@@ -29,6 +29,13 @@
   const cells = Array.from(document.querySelectorAll(".cell"));
   const colorSwatchesEl = document.getElementById("color-swatches");
   const colorStatusEl = document.getElementById("color-status");
+  const shareOpenBtn = document.getElementById("share-open");
+  const shareModal = document.getElementById("share-modal");
+  const shareCloseBtn = document.getElementById("share-close");
+  const shareUrlInput = document.getElementById("share-url");
+  const shareCopyBtn = document.getElementById("share-copy");
+  const shareHint = document.getElementById("share-hint");
+  let shareCopyTimer = null;
 
   const FREE_COLORS = ["red", "blue", "green"];
   const PAID_COLOR = "black";
@@ -60,6 +67,86 @@
 
   function setLobbyStatus(text) {
     lobbyStatus.textContent = text || "";
+  }
+
+  function buildShareUrl() {
+    if (sdk && sdk.game && typeof sdk.game.buildPlayUrl === "function") {
+      try {
+        return sdk.game.buildPlayUrl();
+      } catch (_) {}
+    }
+    const slug =
+      (sdk && sdk.slug) ||
+      "hamster-duel";
+    try {
+      if (document.referrer) {
+        const ref = new URL(document.referrer);
+        if (
+          /\/play\//.test(ref.pathname) ||
+          /\/draft\//.test(ref.pathname)
+        ) {
+          return ref.origin + "/play/" + encodeURIComponent(slug);
+        }
+      }
+    } catch (_) {}
+    return "https://dvor-play.ru/play/" + encodeURIComponent(slug);
+  }
+
+  function openShareModal() {
+    if (!shareModal || !shareUrlInput) return;
+    shareUrlInput.value = buildShareUrl();
+    shareHint.hidden = true;
+    shareCopyBtn.textContent = "Копировать";
+    shareCopyBtn.classList.remove("is-copied");
+    shareModal.hidden = false;
+    shareUrlInput.focus();
+    shareUrlInput.select();
+  }
+
+  function closeShareModal() {
+    if (!shareModal) return;
+    shareModal.hidden = true;
+    if (shareCopyTimer) {
+      clearTimeout(shareCopyTimer);
+      shareCopyTimer = null;
+    }
+  }
+
+  async function copyShareUrl() {
+    const url = shareUrlInput.value || buildShareUrl();
+    shareUrlInput.value = url;
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+        ok = true;
+      }
+    } catch (_) {}
+    if (!ok) {
+      shareUrlInput.focus();
+      shareUrlInput.select();
+      try {
+        ok = document.execCommand("copy");
+      } catch (_) {
+        ok = false;
+      }
+    }
+    if (!ok) {
+      shareHint.hidden = false;
+      shareHint.textContent = "Выделите ссылку и скопируйте вручную";
+      return;
+    }
+    shareHint.hidden = false;
+    shareHint.textContent = "Ссылка скопирована";
+    shareCopyBtn.textContent = "Скопировано";
+    shareCopyBtn.classList.add("is-copied");
+    if (shareCopyTimer) clearTimeout(shareCopyTimer);
+    shareCopyTimer = setTimeout(function () {
+      shareCopyBtn.textContent = "Копировать";
+      shareCopyBtn.classList.remove("is-copied");
+      shareHint.hidden = true;
+      shareCopyTimer = null;
+    }, 2000);
   }
 
   function setStatus(text) {
@@ -804,6 +891,27 @@
   });
   toLobbyBtn.addEventListener("click", leaveToLobby);
   cancelWaitBtn.addEventListener("click", leaveToLobby);
+  if (shareOpenBtn) {
+    shareOpenBtn.addEventListener("click", openShareModal);
+  }
+  if (shareCloseBtn) {
+    shareCloseBtn.addEventListener("click", closeShareModal);
+  }
+  if (shareCopyBtn) {
+    shareCopyBtn.addEventListener("click", function () {
+      copyShareUrl().catch(function () {});
+    });
+  }
+  if (shareModal) {
+    shareModal.addEventListener("click", function (e) {
+      if (e.target === shareModal) closeShareModal();
+    });
+  }
+  window.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && shareModal && !shareModal.hidden) {
+      closeShareModal();
+    }
+  });
 
   window.addEventListener("mousemove", (e) => {
     if (hammer.hidden) return;
@@ -827,6 +935,7 @@
       lobbyPlayer.textContent = meId
         ? "Вы вошли как " + meName
         : "Гость — войдите в аккаунт";
+      if (shareOpenBtn) shareOpenBtn.hidden = false;
       joinBtn.disabled = !meId;
       if (!meId) setLobbyStatus("Для матча нужен вход на платформе.");
       if (meId) {

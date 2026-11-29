@@ -16,6 +16,9 @@
         <header class="lobby-head">
           <h1>Дуэль хомячков</h1>
           <p id="lobby-player">загрузка…</p>
+          <button type="button" id="share-open" class="btn-share" hidden>
+            Поделиться
+          </button>
         </header>
 
         <div class="lobby-body">
@@ -117,6 +120,23 @@
             <button type="button" id="to-lobby" class="btn-ghost">В лобби</button>
           </div>
         </div>
+      </div>
+    </div>
+
+    <div id="share-modal" hidden>
+      <div class="share-card" role="dialog" aria-modal="true" aria-labelledby="share-title">
+        <div class="share-card__head">
+          <h2 id="share-title">Поделиться</h2>
+          <button type="button" id="share-close" class="share-close" aria-label="Закрыть">
+            ×
+          </button>
+        </div>
+        <label class="share-label" for="share-url">Ссылка</label>
+        <div class="share-row">
+          <input id="share-url" type="text" readonly />
+          <button type="button" id="share-copy">Копировать</button>
+        </div>
+        <p id="share-hint" class="muted" hidden>Ссылка скопирована</p>
       </div>
     </div>
 
