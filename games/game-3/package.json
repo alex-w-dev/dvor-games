@@ -1,0 +1,23 @@
+{
+  "name": "@games/game-3",
+  "private": true,
+  "version": "0.1.0",
+  "dvor": {
+    "slug": "game-3",
+    "icon": "assets/icon-512.png",
+    "card": {
+      "title": "Игра №3",
+      "seoDescription": "Игра №3 — анонс задумки на Дворе. Браузерная игра скоро.",
+      "shortDescription": "Заглушка под будущую идею. Следи за стримами Двора — здесь появится...",
+      "description": "Заглушка под будущую идею. Следи за стримами Двора — здесь появится новая игра.",
+      "tags": ["анонс", "задумка"]
+    }
+  },
+  "scripts": {
+    "build": "node ../../packages/deploy/bin/copy-static.mjs",
+    "deploy": "dvor-deploy"
+  },
+  "devDependencies": {
+    "@dvor-games/deploy": "workspace:*"
+  }
+}

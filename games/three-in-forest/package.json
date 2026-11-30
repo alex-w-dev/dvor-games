@@ -1,0 +1,23 @@
+{
+  "name": "@games/three-in-forest",
+  "private": true,
+  "version": "0.1.0",
+  "dvor": {
+    "slug": "three-in-forest",
+    "icon": "assets/icon-512.png",
+    "card": {
+      "title": "3 в лесу",
+      "seoDescription": "3 в лесу — анонс задумки на Дворе. Браузерная игра скоро.",
+      "shortDescription": "Трое на поляне: из леса идут монстры, с них падают усиления. Выживи...",
+      "description": "Трое на поляне: из леса идут монстры, с них падают усиления. Выживите вместе.",
+      "tags": ["анонс", "задумка"]
+    }
+  },
+  "scripts": {
+    "build": "node ../../packages/deploy/bin/copy-static.mjs",
+    "deploy": "dvor-deploy"
+  },
+  "devDependencies": {
+    "@dvor-games/deploy": "workspace:*"
+  }
+}

@@ -18,7 +18,43 @@ importers:
         specifier: workspace:*
         version: link:../../packages/deploy
 
+  games/castle-battle:
+    devDependencies:
+      '@dvor-games/deploy':
+        specifier: workspace:*
+        version: link:../../packages/deploy
+
+  games/cubes-race:
+    devDependencies:
+      '@dvor-games/deploy':
+        specifier: workspace:*
+        version: link:../../packages/deploy
+
+  games/game-1:
+    devDependencies:
+      '@dvor-games/deploy':
+        specifier: workspace:*
+        version: link:../../packages/deploy
+
+  games/game-2:
+    devDependencies:
+      '@dvor-games/deploy':
+        specifier: workspace:*
+        version: link:../../packages/deploy
+
+  games/game-3:
+    devDependencies:
+      '@dvor-games/deploy':
+        specifier: workspace:*
+        version: link:../../packages/deploy
+
   games/hamster-duel:
+    devDependencies:
+      '@dvor-games/deploy':
+        specifier: workspace:*
+        version: link:../../packages/deploy
+
+  games/keyboard-hero:
     devDependencies:
       '@dvor-games/deploy':
         specifier: workspace:*
@@ -58,7 +94,19 @@ importers:
         specifier: ^7.1.7
         version: 7.3.8(@types/node@24.19.2)
 
+  games/slovechki:
+    devDependencies:
+      '@dvor-games/deploy':
+        specifier: workspace:*
+        version: link:../../packages/deploy
+
   games/stress-lab:
+    devDependencies:
+      '@dvor-games/deploy':
+        specifier: workspace:*
+        version: link:../../packages/deploy
+
+  games/three-in-forest:
     devDependencies:
       '@dvor-games/deploy':
         specifier: workspace:*

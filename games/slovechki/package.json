@@ -1,0 +1,23 @@
+{
+  "name": "@games/slovechki",
+  "private": true,
+  "version": "0.1.0",
+  "dvor": {
+    "slug": "slovechki",
+    "icon": "assets/icon-512.png",
+    "card": {
+      "title": "Словечки",
+      "seoDescription": "Словечки — анонс задумки на Дворе. Браузерная игра скоро.",
+      "shortDescription": "Собирай слова из доступных букв и копи очки: чем сложнее слово, тем...",
+      "description": "Собирай слова из доступных букв и копи очки: чем сложнее слово, тем больше награда.",
+      "tags": ["анонс", "задумка"]
+    }
+  },
+  "scripts": {
+    "build": "node ../../packages/deploy/bin/copy-static.mjs",
+    "deploy": "dvor-deploy"
+  },
+  "devDependencies": {
+    "@dvor-games/deploy": "workspace:*"
+  }
+}
