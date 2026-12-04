@@ -1,0 +1,28 @@
+{
+  "name": "@games/dark-forest-rts",
+  "private": true,
+  "version": "0.2.8",
+  "type": "module",
+  "dvor": {
+    "slug": "dark-forest-rts",
+    "card": {
+      "title": "Тёмный лес: RTS",
+      "seoDescription": "Тёмный лес: RTS — стратегия с кастомными картами в браузере.",
+      "shortDescription": "RTS с кастомными картами",
+      "description": "Стратегия в реальном времени, вдохновлённая Warcraft III: каталог карт, набор игроков, цвет армии и бой по правилам карты.",
+      "howToPlay": "Кликните по комнате карты, выберите цвет и нажмите «В бой». В матче выделите юнитов и укажите точку движения.",
+      "platforms": ["desktop"]
+    }
+  },
+  "scripts": {
+    "build": "node ./scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "deploy": "dvor-deploy"
+  },
+  "devDependencies": {
+    "@dvor-games/deploy": "workspace:*",
+    "esbuild": "^0.25.9",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.7"
+  }
+}

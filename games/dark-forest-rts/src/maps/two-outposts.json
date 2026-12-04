@@ -1,0 +1,41 @@
+{
+  "formatVersion": 1,
+  "id": "two-outposts",
+  "title": "Две заставы",
+  "description": "Дуэль: кто первым займёт центральную поляну.",
+  "goalText": "Первым доведите своего юнита до центральной зоны.",
+  "players": 2,
+  "minPlayersToStart": 2,
+  "allowIncompleteStart": false,
+  "width": 16,
+  "height": 10,
+  "tiles": [
+    "................",
+    "................",
+    "..####....####..",
+    "................",
+    "................",
+    "................",
+    "................",
+    "..####....####..",
+    "................",
+    "................"
+  ],
+  "zones": {
+    "center": { "x": 7, "y": 4, "w": 2, "h": 2 }
+  },
+  "unitTypes": {
+    "scout": { "name": "Разведчик", "speed": 1 }
+  },
+  "units": [
+    { "id": "a1", "type": "scout", "slot": 0, "x": 1, "y": 4 },
+    { "id": "a2", "type": "scout", "slot": 0, "x": 1, "y": 5 },
+    { "id": "b1", "type": "scout", "slot": 1, "x": 14, "y": 4 },
+    { "id": "b2", "type": "scout", "slot": 1, "x": 14, "y": 5 }
+  ],
+  "outcome": {
+    "kind": "first_to_zone",
+    "zone": "center",
+    "deadlineTick": 360
+  }
+}
