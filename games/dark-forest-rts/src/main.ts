@@ -50,6 +50,7 @@ if (!app) throw new Error("#app missing");
 let sdk: Sdk | null = null;
 let meId = "";
 let lobbyConnected = false;
+let lobbyHandlersBound = false;
 let catalogMaps: LobbyMapMeta[] = listMaps().map((m) => ({
   id: m.id,
   title: m.title,
@@ -862,9 +863,16 @@ function applyLobbyState(raw: unknown) {
 
 async function ensureLobby() {
   if (!sdk) throw new Error("SDK unavailable");
-  if (lobbyConnected) return;
-  await sdk.lobby.join();
-  lobbyConnected = true;
+  if (!lobbyConnected) {
+    await sdk.lobby.join();
+    lobbyConnected = true;
+  }
+  if (lobbyHandlersBound) {
+    const initial = sdk.lobby.getState?.();
+    if (initial) applyLobbyState(initial);
+    return;
+  }
+  lobbyHandlersBound = true;
   sdk.lobby.onState((state) => applyLobbyState(state));
   const initial = sdk.lobby.getState?.();
   if (initial) applyLobbyState(initial);
@@ -1035,12 +1043,16 @@ backLobbyBtn.addEventListener("click", async () => {
   } catch {
     /* ignore */
   }
-  matchBound = false;
   sim = null;
+  expectTick = 0;
+  reported = false;
+  desynced = false;
+  pendingBootstrap = null;
+  selectedUnits.clear();
+  lobbyConnected = false;
   showLobby();
   setLobbyStatus("Снова в лобби");
   try {
-    lobbyConnected = false;
     await ensureLobby();
   } catch (err) {
     setLobbyStatus(err instanceof Error ? err.message : String(err));
