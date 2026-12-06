@@ -14,6 +14,7 @@ import type {
   SimState,
   TickPacket,
 } from "./types";
+import { startViewportWatch } from "./viewport";
 
 type LobbyMapMeta = {
   id: string;
@@ -47,6 +48,17 @@ const CELL = 28;
 const app = document.querySelector("#app");
 if (!app) throw new Error("#app missing");
 
+const isEditableTarget = (t: EventTarget | null) =>
+  t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
+
+const blockBrowserChrome = (e: Event) => {
+  if (isEditableTarget(e.target)) return;
+  e.preventDefault();
+};
+document.addEventListener("contextmenu", blockBrowserChrome);
+document.addEventListener("dragstart", blockBrowserChrome);
+document.addEventListener("selectstart", blockBrowserChrome);
+
 let sdk: Sdk | null = null;
 let meId = "";
 let lobbyConnected = false;
@@ -78,6 +90,9 @@ let pendingBootstrap: MatchBootstrap | null = null;
 let lobbyStage: "browse" | "room" | null = null;
 let lastBrowseFp = "";
 let lastRoomFp = "";
+let stageBusy = false;
+let stageWanted: "browse" | "room" | null = null;
+const LOG_FRAME_EXIT_MS = 450;
 let mapListBound = false;
 
 const root = document.createElement("div");
@@ -94,42 +109,45 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-const lobbyScreen = el("section", "screen");
+const lobbyScreen = el("section", "screen lobby-screen");
 const matchScreen = el("section", "screen hidden");
 root.append(lobbyScreen, matchScreen);
 
 lobbyScreen.innerHTML = `
-  <header>
-    <h1>Тёмный лес: RTS</h1>
-    <p class="lead" id="lobby-lead">Каталог карт: кликните по комнате, чтобы войти.</p>
-  </header>
   <div class="lobby-stage" id="stage-browse">
-    <div class="lobby-left">
-      <div class="map-list" id="map-list"></div>
+    <div class="log-frame log-frame--left">
+      <div class="log-frame__body lobby-left">
+        <div class="map-list" id="map-list"></div>
+      </div>
     </div>
-    <aside class="lobby-right" id="browse-detail"></aside>
+    <aside class="log-frame log-frame--right">
+      <div class="log-frame__body lobby-right" id="browse-detail"></div>
+    </aside>
   </div>
   <div class="lobby-stage hidden" id="stage-room">
-    <div class="lobby-left room-panel">
-      <div class="wc3-slots" id="slot-list"></div>
-      <div class="room-chat">
-        <div class="chat-log" id="chat-log"></div>
-        <form class="chat-form" id="chat-form">
-          <input id="chat-input" maxlength="200" placeholder="Сообщение…" autocomplete="off" />
-          <button type="submit" class="ghost">↵</button>
-        </form>
+    <div class="log-frame log-frame--left">
+      <div class="log-frame__body lobby-left room-panel">
+        <div class="wc3-slots" id="slot-list"></div>
+        <div class="room-chat">
+          <div class="chat-log" id="chat-log"></div>
+          <form class="chat-form" id="chat-form">
+            <input id="chat-input" maxlength="200" placeholder="Сообщение…" autocomplete="off" />
+            <button type="submit" class="ghost">↵</button>
+          </form>
+        </div>
       </div>
-      <p class="status" id="room-status"></p>
     </div>
-    <div class="lobby-right room-side">
-      <aside id="room-detail"></aside>
-      <div class="room-actions-col">
-        <button type="button" class="primary" id="ready-btn">Начать игру</button>
-        <button type="button" class="ghost" id="leave-room">Отмена</button>
+    <div class="log-frame log-frame--right">
+      <div class="log-frame__body lobby-right room-side">
+        <aside id="room-detail"></aside>
+        <div class="room-actions-col">
+          <button type="button" class="primary" id="ready-btn">Начать игру</button>
+          <button type="button" class="ghost" id="leave-room">Отмена</button>
+        </div>
       </div>
     </div>
   </div>
-  <p class="status" id="lobby-status"></p>
+  <p class="hint-bar" id="lobby-status"></p>
 `;
 
 matchScreen.innerHTML = `
@@ -151,7 +169,6 @@ const overlay = el("div", "overlay hidden");
 overlay.innerHTML = `<div class="overlay-card" id="overlay-card"><h2 id="overlay-title"></h2><p id="overlay-text"></p><button type="button" class="primary" id="back-lobby">В лобби</button></div>`;
 root.appendChild(overlay);
 
-const lobbyLead = lobbyScreen.querySelector("#lobby-lead") as HTMLParagraphElement;
 const stageBrowse = lobbyScreen.querySelector("#stage-browse") as HTMLDivElement;
 const stageRoom = lobbyScreen.querySelector("#stage-room") as HTMLDivElement;
 const mapListEl = lobbyScreen.querySelector("#map-list") as HTMLDivElement;
@@ -163,7 +180,6 @@ const chatForm = lobbyScreen.querySelector("#chat-form") as HTMLFormElement;
 const chatInput = lobbyScreen.querySelector("#chat-input") as HTMLInputElement;
 const leaveRoomBtn = lobbyScreen.querySelector("#leave-room") as HTMLButtonElement;
 const readyBtn = lobbyScreen.querySelector("#ready-btn") as HTMLButtonElement;
-const roomStatus = lobbyScreen.querySelector("#room-status") as HTMLParagraphElement;
 const lobbyStatus = lobbyScreen.querySelector("#lobby-status") as HTMLParagraphElement;
 const matchTitle = matchScreen.querySelector("#match-title") as HTMLHeadingElement;
 const matchGoal = matchScreen.querySelector("#match-goal") as HTMLParagraphElement;
@@ -179,10 +195,6 @@ const backLobbyBtn = overlay.querySelector("#back-lobby") as HTMLButtonElement;
 
 function setLobbyStatus(text: string) {
   lobbyStatus.textContent = text;
-}
-
-function setRoomStatus(text: string) {
-  roomStatus.textContent = text;
 }
 
 function setMatchStatus(text: string) {
@@ -235,10 +247,6 @@ function ingestRooms(rawRooms: unknown): void {
   });
 }
 
-function selectedRoom(): RoomView | undefined {
-  return rooms.find((r) => r.id === selectedRoomId);
-}
-
 function myRoom(): RoomView | undefined {
   return rooms.find((r) => r.id === myRoomId);
 }
@@ -265,16 +273,10 @@ function drawMapPreview(map: MapDef, target: HTMLCanvasElement) {
 
 function renderDetail(target: HTMLElement, mapId: string | null) {
   target.innerHTML = "";
-  if (!mapId) {
-    target.append(el("p", "lead pick-hint", "Выберите карту"));
-    return;
-  }
+  if (!mapId) return;
   const meta = mapMeta(mapId);
   const full = getMap(mapId);
-  if (!meta) {
-    target.append(el("p", "lead pick-hint", "Выберите карту"));
-    return;
-  }
+  if (!meta) return;
   const preview = el("canvas", "detail-preview");
   drawMapPreview(full, preview);
   target.append(
@@ -297,9 +299,48 @@ function renderDetail(target: HTMLElement, mapId: string | null) {
       el("p", "meta-line", `Старт при полном составе ${meta.players}/${meta.players} и готовности всех.`),
     );
   }
-  if (!myRoomId) {
-    target.append(el("p", "meta-line", "Кликните по комнате слева, чтобы войти."));
+  if (myRoomId) return;
+
+  const room =
+    selectedRoomId && selectedMapId === mapId
+      ? rooms.find((r) => r.id === selectedRoomId)
+      : undefined;
+  const pickingRoom = Boolean(selectedRoomId && selectedMapId === mapId);
+  if (!pickingRoom) return;
+  const need = mapNeed(mapId);
+  const filled = room?.filled ?? 0;
+  const roomFull = filled >= need;
+  const mapRooms = roomsForMap(mapId);
+  const roomIndex = mapRooms.findIndex((r) => r.id === selectedRoomId);
+  const roomLabel =
+    roomIndex >= 0 ? `Комната ${roomIndex + 1}` : "Комната";
+  target.append(
+    el("p", "meta-line", `${roomLabel}: ${filled} / ${need}`),
+  );
+  if (room) {
+    for (const slot of room.slots) {
+      if (!slot.playerId) continue;
+      target.append(
+        el(
+          "p",
+          "meta-line",
+          slot.username || slot.playerId.slice(0, 8),
+        ),
+      );
+    }
+  } else {
+    target.append(el("p", "meta-line", "Пока никого нет."));
   }
+  const joinBtn = el("button", "primary join-btn") as HTMLButtonElement;
+  joinBtn.type = "button";
+  joinBtn.textContent = "Присоединиться";
+  joinBtn.disabled = roomFull;
+  joinBtn.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();
+    if (!selectedMapId || !selectedRoomId || joinBtn.disabled) return;
+    joinSelectedRoom(selectedMapId, selectedRoomId);
+  });
+  target.append(joinBtn);
 }
 
 function ensureLocalRoomStub(mapId: string, roomId: string): RoomView {
@@ -348,7 +389,7 @@ function joinSelectedRoom(mapId: string, roomId: string) {
   myRoomId = realId;
   joiningRoom = true;
   ensureLocalRoomStub(mapId, realId);
-  setLobbyStatus("Вход в комнату…");
+  setLobbyStatus("");
   lastRoomFp = "";
   showRoomStage(true);
   // mapId всегда — сервер найдёт пустую заглушку, если roomId устарел
@@ -375,6 +416,7 @@ function browseFingerprint(): string {
     catalogMaps.map((m) => m.id).join(","),
     [...expandedMaps].sort().join(","),
     selectedMapId ?? "",
+    selectedRoomId ?? "",
     myRoomId ?? "",
   ].join("::");
 }
@@ -400,14 +442,30 @@ function bindMapListOnce() {
       renderBrowse();
       return;
     }
+    const joinBtn = target.closest(".room-join-btn");
+    if (joinBtn instanceof HTMLButtonElement && mapListEl.contains(joinBtn)) {
+      if (joinBtn.disabled) return;
+      ev.preventDefault();
+      const row = joinBtn.closest(".room-row");
+      if (!(row instanceof HTMLElement)) return;
+      const mapId = row.dataset.mapId;
+      const roomId = row.dataset.roomId;
+      if (!mapId || !roomId) return;
+      selectedMapId = mapId;
+      selectedRoomId = roomId;
+      joinSelectedRoom(mapId, roomId);
+      return;
+    }
     const row = target.closest(".room-row");
-    if (row instanceof HTMLButtonElement && mapListEl.contains(row)) {
-      if (row.disabled) return;
+    if (row instanceof HTMLElement && mapListEl.contains(row)) {
       ev.preventDefault();
       const mapId = row.dataset.mapId;
       const roomId = row.dataset.roomId;
       if (!mapId || !roomId) return;
-      joinSelectedRoom(mapId, roomId);
+      selectedMapId = mapId;
+      selectedRoomId = roomId;
+      lastBrowseFp = "";
+      renderBrowse();
     }
   });
 }
@@ -451,12 +509,25 @@ function renderBrowse() {
       const list = el("div", "room-rows");
       mapRooms.forEach((room, index) => {
         const full = room.filled >= need;
-        const row = el("button", `room-row${full ? " full" : ""}`);
-        row.type = "button";
-        row.disabled = full;
+        const selected = room.id === selectedRoomId;
+        const row = el(
+          "div",
+          `room-row${full ? " full" : ""}${selected ? " selected" : ""}`,
+        );
         row.dataset.mapId = map.id;
         row.dataset.roomId = room.id;
-        row.textContent = `комната ${index + 1} (${room.filled} / ${need})`;
+        row.append(
+          el(
+            "span",
+            "room-label",
+            `комната ${index + 1} (${room.filled} / ${need})`,
+          ),
+        );
+        const joinBtn = el("button", "room-join-btn") as HTMLButtonElement;
+        joinBtn.type = "button";
+        joinBtn.textContent = "Присоединиться";
+        joinBtn.disabled = full;
+        row.appendChild(joinBtn);
         list.appendChild(row);
       });
       block.appendChild(list);
@@ -475,8 +546,8 @@ function takenColorsInRoom(room: RoomView): Set<ArmyColorId> {
   return set;
 }
 
-function closeColorMenus() {
-  for (const node of slotListEl.querySelectorAll(".color-menu.open")) {
+function closeSlotMenus() {
+  for (const node of slotListEl.querySelectorAll(".color-menu.open, .team-menu.open")) {
     node.classList.remove("open");
   }
 }
@@ -519,18 +590,41 @@ function renderRoomStage() {
     }
     playerSelect.appendChild(playerOpt);
 
-    const teamSelect = document.createElement("select");
-    teamSelect.className = "wc3-dd wc3-dd-team";
-    teamSelect.disabled = !mine;
+    const teamWrap = el("div", "team-dd");
+    const teamBtn = el("button", "wc3-dd team-dd-btn") as HTMLButtonElement;
+    teamBtn.type = "button";
+    teamBtn.disabled = !mine;
+    teamBtn.title = "Смена команды — заглушка";
+    const currentTeam = slot.index + 1;
+    teamBtn.textContent = `Команда ${currentTeam}`;
+    const teamMenu = el("div", "team-menu");
     const teamCount = Math.max(meta?.players ?? 2, 2);
     for (let t = 1; t <= teamCount; t++) {
-      const opt = document.createElement("option");
-      opt.value = String(t);
+      const opt = el("button", "team-menu-item") as HTMLButtonElement;
+      opt.type = "button";
       opt.textContent = `Команда ${t}`;
-      if (t === slot.index + 1) opt.selected = true;
-      teamSelect.appendChild(opt);
+      if (t === currentTeam) opt.classList.add("current");
+      opt.addEventListener("pointerdown", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (!mine) return;
+        closeSlotMenus();
+        teamBtn.textContent = `Команда ${t}`;
+        for (const item of teamMenu.querySelectorAll(".team-menu-item")) {
+          item.classList.toggle("current", item === opt);
+        }
+      });
+      teamMenu.appendChild(opt);
     }
-    teamSelect.title = "Смена команды — заглушка";
+    teamBtn.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (teamBtn.disabled) return;
+      const open = teamMenu.classList.contains("open");
+      closeSlotMenus();
+      if (!open) teamMenu.classList.add("open");
+    });
+    teamWrap.append(teamBtn, teamMenu);
 
     const colorWrap = el("div", "color-dd");
     const colorBtn = el("button", "color-dd-btn") as HTMLButtonElement;
@@ -556,7 +650,7 @@ function renderRoomStage() {
         ev.preventDefault();
         ev.stopPropagation();
         if (opt.disabled || !sdk || !mine) return;
-        closeColorMenus();
+        closeSlotMenus();
         sdk.lobby.send("set_color", { color: color.id });
       });
       menu.appendChild(opt);
@@ -566,54 +660,119 @@ function renderRoomStage() {
       ev.stopPropagation();
       if (colorBtn.disabled) return;
       const open = menu.classList.contains("open");
-      closeColorMenus();
+      closeSlotMenus();
       if (!open) menu.classList.add("open");
     });
     colorWrap.append(colorBtn, menu);
 
-    row.append(playerSelect, teamSelect, colorWrap);
+    row.append(playerSelect, teamWrap, colorWrap);
     slotListEl.appendChild(row);
   }
 
   renderDetail(roomDetail, room.mapId);
   readyBtn.textContent = myReady ? "Отменить готовность" : "Начать игру";
   readyBtn.classList.toggle("ready-on", myReady);
-  if (meta) {
-    const need = meta.allowIncompleteStart
-      ? `≥${meta.minPlayersToStart}`
-      : `${meta.players}`;
-    setRoomStatus(
-      myReady
-        ? `Готовы. Старт при ${need}/${meta.players} и готовности всех.`
-        : `Когда будете готовы — «Начать игру» (${room.filled}/${meta.players}).`,
-    );
+}
+
+function playLogFrameEnter(stageEl: HTMLElement) {
+  for (const node of stageEl.querySelectorAll(".log-frame")) {
+    if (!(node instanceof HTMLElement)) continue;
+    node.classList.remove("log-frame--enter", "log-frame--exit");
+    void node.offsetWidth;
+    node.classList.add("log-frame--enter");
   }
 }
 
-function showBrowseStage(force = false) {
-  if (lobbyStage !== "browse") {
-    stageBrowse.classList.remove("hidden");
-    stageRoom.classList.add("hidden");
-    lobbyLead.textContent = "Каталог карт: кликните по комнате, чтобы войти.";
-    lobbyStage = "browse";
-    lastBrowseFp = "";
-  }
-  if (force) lastBrowseFp = "";
-  renderBrowse();
+function playLogFrameExit(stageEl: HTMLElement): Promise<void> {
+  const frames = [...stageEl.querySelectorAll(".log-frame")].filter(
+    (node): node is HTMLElement => node instanceof HTMLElement,
+  );
+  if (frames.length === 0) return Promise.resolve();
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      for (const node of frames) node.classList.remove("log-frame--exit");
+      resolve();
+    };
+
+    let left = frames.length;
+    for (const node of frames) {
+      node.classList.remove("log-frame--enter", "log-frame--exit");
+      void node.offsetWidth;
+      const onEnd = (ev: AnimationEvent) => {
+        if (ev.target !== node) return;
+        node.removeEventListener("animationend", onEnd);
+        left -= 1;
+        if (left <= 0) finish();
+      };
+      node.addEventListener("animationend", onEnd);
+      node.classList.add("log-frame--exit");
+    }
+    window.setTimeout(finish, LOG_FRAME_EXIT_MS + 80);
+  });
 }
 
-function showRoomStage(force = false) {
-  if (lobbyStage !== "room") {
-    stageBrowse.classList.add("hidden");
-    stageRoom.classList.remove("hidden");
-  lobbyLead.textContent = "Комната: цвет, команда (заглушка) и старт.";
-    lobbyStage = "room";
-    lastRoomFp = "";
+function stageEl(stage: "browse" | "room"): HTMLElement {
+  return stage === "browse" ? stageBrowse : stageRoom;
+}
+
+function paintLobbyStage(stage: "browse" | "room", force = false) {
+  if (stage === "browse") {
+    if (force) lastBrowseFp = "";
+    renderBrowse();
+    return;
   }
   const fp = `${roomsFingerprint()}::${myRoomId}::${myColor}::${myReady ? 1 : 0}::${joiningRoom ? 1 : 0}`;
   if (!force && fp === lastRoomFp) return;
   lastRoomFp = fp;
   renderRoomStage();
+}
+
+async function transitionLobbyStage(next: "browse" | "room", force = false) {
+  if (lobbyStage === next) {
+    paintLobbyStage(next, force);
+    return;
+  }
+
+  stageWanted = next;
+  if (stageBusy) return;
+  stageBusy = true;
+
+  try {
+    while (stageWanted !== null && stageWanted !== lobbyStage) {
+      const target = stageWanted;
+      stageWanted = null;
+
+      if (lobbyStage !== null) {
+        await playLogFrameExit(stageEl(lobbyStage));
+        stageEl(lobbyStage).classList.add("hidden");
+      }
+
+      const incoming = stageEl(target);
+      incoming.classList.remove("hidden");
+      lobbyStage = target;
+      if (target === "browse") lastBrowseFp = "";
+      else lastRoomFp = "";
+      playLogFrameEnter(incoming);
+      paintLobbyStage(target, true);
+    }
+  } finally {
+    stageBusy = false;
+    if (stageWanted !== null && stageWanted !== lobbyStage) {
+      void transitionLobbyStage(stageWanted, true);
+    }
+  }
+}
+
+function showBrowseStage(force = false) {
+  void transitionLobbyStage("browse", force);
+}
+
+function showRoomStage(force = false) {
+  void transitionLobbyStage("room", force);
 }
 
 function syncLobbyStage() {
@@ -633,8 +792,12 @@ function showLobby() {
   joiningRoom = false;
   myReady = false;
   lobbyStage = null;
+  stageBusy = false;
+  stageWanted = null;
   lastBrowseFp = "";
   lastRoomFp = "";
+  stageBrowse.classList.add("hidden");
+  stageRoom.classList.add("hidden");
   chatLog.innerHTML = "";
   lobbyScreen.classList.remove("hidden");
   matchScreen.classList.add("hidden");
@@ -899,7 +1062,7 @@ async function ensureLobby() {
       myReady = false;
       if (roomId && mapId) ensureLocalRoomStub(mapId, roomId);
       chatLog.innerHTML = "";
-      setLobbyStatus("Вы в комнате");
+      setLobbyStatus("");
       syncLobbyStage();
       return;
     }
@@ -916,7 +1079,7 @@ async function ensureLobby() {
       myRoomId = null;
       myReady = false;
       chatLog.innerHTML = "";
-      setLobbyStatus("Вы вышли из комнаты");
+      setLobbyStatus("");
       syncLobbyStage();
       return;
     }
@@ -927,12 +1090,12 @@ async function ensureLobby() {
       return;
     }
     if (type === "color_err") {
-      setRoomStatus(String(body.message || "Цвет недоступен"));
+      setLobbyStatus(String(body.message || "Цвет недоступен"));
       syncLobbyStage();
       return;
     }
     if (type === "ready_err") {
-      setRoomStatus(String(body.message || "Не удалось изменить готовность"));
+      setLobbyStatus(String(body.message || "Не удалось изменить готовность"));
       return;
     }
     if (type === "room_chat") {
@@ -1051,7 +1214,7 @@ backLobbyBtn.addEventListener("click", async () => {
   selectedUnits.clear();
   lobbyConnected = false;
   showLobby();
-  setLobbyStatus("Снова в лобби");
+  setLobbyStatus("");
   try {
     await ensureLobby();
   } catch (err) {
@@ -1061,10 +1224,11 @@ backLobbyBtn.addEventListener("click", async () => {
 
 document.addEventListener("pointerdown", (ev) => {
   const t = ev.target;
-  if (t instanceof Element && t.closest(".color-dd")) return;
-  closeColorMenus();
+  if (t instanceof Element && t.closest(".color-dd, .team-dd")) return;
+  closeSlotMenus();
 });
 
+startViewportWatch();
 bindCanvas();
 showLobby();
 
@@ -1078,7 +1242,7 @@ async function boot() {
     const me = await sdk.getPlayer();
     meId = me.id;
     await ensureLobby();
-    setLobbyStatus("Выберите набор карты");
+    setLobbyStatus("");
   } catch (err) {
     setLobbyStatus(err instanceof Error ? err.message : String(err));
   }

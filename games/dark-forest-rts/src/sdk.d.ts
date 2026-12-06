@@ -6,6 +6,7 @@ type PlatformSDKInstance = {
     join(): Promise<unknown>;
     leave(): Promise<void>;
     send(type: string, payload?: unknown): void;
+    getState?(): unknown;
     onState(handler: (state: unknown) => void): SdkHandlerOff;
     onMessage(handler: (type: string, payload: unknown) => void): SdkHandlerOff;
     onMatchStarting(
