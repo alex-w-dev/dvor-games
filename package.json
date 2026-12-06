@@ -3,11 +3,12 @@
   "private": true,
   "packageManager": "pnpm@10.27.0",
   "scripts": {
-    "dev": "node packages/deploy/bin/serve-local.mjs",
+    "dev": "pnpm --filter @dvor-games/platform-emulator dev",
     "deploy": "node packages/deploy/bin/deploy-game.mjs",
     "ci:deploy": "node packages/deploy/bin/ci-deploy-changed.mjs"
   },
   "devDependencies": {
-    "@dvor-games/deploy": "workspace:*"
+    "@dvor-games/deploy": "workspace:*",
+    "@dvor-games/platform-emulator": "workspace:*"
   }
 }

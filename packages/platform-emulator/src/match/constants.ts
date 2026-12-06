@@ -1,0 +1,23 @@
+/** ADR-001 defaults */
+export const DEFAULT_TICK_RATE = 20;
+export const MAX_TICK_RATE = 30;
+export const MIN_TICK_RATE = 5;
+export const SOFT_TICK_BUDGET_MS = 10;
+export const HARD_TICK_BUDGET_MS = 40;
+export const HARD_OVERRUNS_TO_KILL = 3;
+export const HEAP_CAP_MB = 64;
+export const MAX_STATE_BYTES = 512 * 1024;
+export const MAX_JSON_DEPTH = 12;
+export const MAX_WS_MESSAGE_BYTES = 32 * 1024;
+export const MAX_CLIENT_MSGS_PER_SEC = 30;
+export const MAX_MATCH_PLAYERS = 16;
+export const MAX_LOBBY_PLAYERS = 200;
+/** Open next lobby when total players >= n * MAX_LOBBY_PLAYERS - HEADROOM */
+export const LOBBY_SCALE_HEADROOM = 50;
+export const MAX_MATCH_DURATION_MS = 60 * 60 * 1000;
+export const EMPTY_LOBBY_TTL_MS = 10 * 60 * 1000;
+export const IDLE_MATCH_TTL_MS = 2 * 60 * 1000;
+export const RECONNECT_GRACE_MS = 60 * 1000;
+export const LOG_RING_SIZE = 200;
+export const MAX_LOG_RATE_PER_SEC = 20;
+export const MAX_LOG_LINE_BYTES = 1024;
