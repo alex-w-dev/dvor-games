@@ -13,6 +13,7 @@ window.dvorSdkHost = window;
 window.__DVOR_EMULATOR__ = { slug: ${JSON.stringify(opts.slug)} };
 </script>
 <script src="/emulator-host.js"></script>
+<script src="/emulator-reload.js"></script>
 <script src=${JSON.stringify(opts.sdkUrl)}></script>`;
 
   let out = html.replace(SDK_SRC_RE, "");

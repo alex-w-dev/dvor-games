@@ -106,15 +106,19 @@ function hubHtml(slugs: string[]): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>dvor platform emulator</title>
   <style>
-    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-    body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
-    h1 { font-size: 1.25rem; margin: 0 0 0.25rem; }
-    p { color: #666; margin: 0 0 1.25rem; }
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body {
+      max-width: 40rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5;
+      background: #0f1115; color: #e8eaed;
+    }
+    h1 { font-size: 1.25rem; margin: 0 0 0.25rem; color: #f3f4f6; }
+    p { color: #9aa0a6; margin: 0 0 1.25rem; }
     ul { padding: 0; list-style: none; }
     li { margin: 0.5rem 0; }
-    a { font-weight: 600; }
-    code { font-size: 0.85em; opacity: 0.7; }
-    .miss { color: #b45309; font-size: 0.85em; }
+    a { font-weight: 600; color: #8ab4f8; text-decoration: none; }
+    a:hover { color: #aecbfa; text-decoration: underline; }
+    code { font-size: 0.85em; color: #bdc1c6; }
+    .miss { color: #f0b429; font-size: 0.85em; }
   </style>
 </head>
 <body>
@@ -133,10 +137,39 @@ function resolveUnder(root: string, rel: string): string | null {
   return filePath;
 }
 
-function sendFile(res: http.ServerResponse, filePath: string): void {
+function sendFile(
+  res: http.ServerResponse,
+  filePath: string,
+  extraHeaders?: Record<string, string>,
+): void {
   const ext = path.extname(filePath).toLowerCase();
-  res.writeHead(200, { "Content-Type": MIME[ext] ?? "application/octet-stream" });
+  res.writeHead(200, {
+    "Content-Type": MIME[ext] ?? "application/octet-stream",
+    "Cache-Control": "no-store",
+    ...extraHeaders,
+  });
   createReadStream(filePath).pipe(res);
+}
+
+type ReloadClient = { res: http.ServerResponse; slug: string | null };
+const reloadClients = new Set<ReloadClient>();
+
+function broadcastReload(slug: string): void {
+  const payload = `data: ${JSON.stringify({ slug })}\n\n`;
+  for (const client of [...reloadClients]) {
+    if (client.slug && client.slug !== slug) continue;
+    try {
+      client.res.write(payload);
+    } catch {
+      reloadClients.delete(client);
+    }
+  }
+}
+
+async function onGameBuilt(slug: string): Promise<void> {
+  console.log(`[emulator] reload ${slug}`);
+  await runtime.reloadGame(slug);
+  broadcastReload(slug);
 }
 
 function readJson(
@@ -174,14 +207,33 @@ const server = http.createServer((req, res) => {
         return;
       }
 
-      if (pathname === "/emulator-host.js") {
-        const filePath = path.join(publicDir, "emulator-host.js");
+      if (
+        pathname === "/emulator-host.js" ||
+        pathname === "/emulator-reload.js"
+      ) {
+        const filePath = path.join(publicDir, path.basename(pathname));
         if (!existsSync(filePath)) {
           res.writeHead(404);
-          res.end("missing emulator-host.js");
+          res.end(`missing ${path.basename(pathname)}`);
           return;
         }
         sendFile(res, filePath);
+        return;
+      }
+
+      if (pathname === "/__reload") {
+        const slug = url.searchParams.get("slug");
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-store",
+          Connection: "keep-alive",
+        });
+        res.write("\n");
+        const client: ReloadClient = { res, slug };
+        reloadClients.add(client);
+        req.on("close", () => {
+          reloadClients.delete(client);
+        });
         return;
       }
 
@@ -252,10 +304,12 @@ const server = http.createServer((req, res) => {
         }
 
         if (path.basename(filePath) === "index.html") {
-          runtime.invalidateScripts(slug);
           const raw = readFileSync(filePath, "utf8");
           const enriched = enrichPlayHtml(raw, { slug, sdkUrl: SDK_URL });
-          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+          });
           res.end(enriched);
           return;
         }
@@ -403,11 +457,20 @@ server.listen(PORT, () => {
   console.log(`[emulator] games: ${gamesRoot}`);
 });
 
-// Watch game sources → rebuild dist.
+// Watch game sources → rebuild dist → restart rooms + browser reload.
 const watchPath = path.join(
   farmRoot,
   "packages/deploy/bin/watch-games.mjs",
 );
 if (existsSync(watchPath)) {
-  await import(pathToFileURL(watchPath).href);
+  const mod = (await import(pathToFileURL(watchPath).href)) as {
+    startWatchGames?: (opts?: {
+      onBuilt?: (slug: string) => void;
+    }) => unknown;
+  };
+  mod.startWatchGames?.({
+    onBuilt: (slug) => {
+      void onGameBuilt(slug);
+    },
+  });
 }

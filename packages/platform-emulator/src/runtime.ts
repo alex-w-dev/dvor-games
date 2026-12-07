@@ -160,6 +160,24 @@ export class MatchRuntime {
     }
   }
 
+  /** Invalidate scripts and tear down live rooms for a rebuilt game. */
+  async reloadGame(slug: string): Promise<void> {
+    this.invalidateScripts(slug);
+    const doomed: GameScriptRoom[] = [];
+    for (const [id, room] of this.rooms) {
+      if (room.slug !== slug) continue;
+      this.rooms.delete(id);
+      doomed.push(room);
+    }
+    await Promise.all(
+      doomed.map((room) =>
+        room.dispose("reload").catch(() => {
+          /* ignore */
+        }),
+      ),
+    );
+  }
+
   private roomKey(payload: {
     kind: "lobby" | "match";
     gameId: number;
