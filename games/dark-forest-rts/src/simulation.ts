@@ -8,6 +8,7 @@ import type {
   MoveCommand,
   SimState,
   SimUnit,
+  StopCommand,
   TickCommand,
   TickPacket,
 } from "./types";
@@ -149,8 +150,21 @@ function applyMove(state: SimState, cmd: MoveCommand): void {
   }
 }
 
+function applyStop(state: SimState, cmd: StopCommand): void {
+  const slot = state.slotByPlayer[cmd.playerId];
+  if (slot == null) return;
+  const wanted = new Set(cmd.unitIds);
+  for (const unit of state.units) {
+    if (!wanted.has(unit.id)) continue;
+    if (unit.ownerSlot !== slot) continue;
+    unit.targetX = null;
+    unit.targetY = null;
+  }
+}
+
 function applyCommand(state: SimState, cmd: TickCommand): void {
   if (cmd.type === "move") applyMove(state, cmd);
+  else if (cmd.type === "stop") applyStop(state, cmd);
 }
 
 export function createSim(

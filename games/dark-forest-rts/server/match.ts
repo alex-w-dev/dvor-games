@@ -25,6 +25,14 @@ type MoveCmd = {
   y: number;
 };
 
+type StopCmd = {
+  type: "stop";
+  playerId: string;
+  unitIds: string[];
+};
+
+type PendingCmd = MoveCmd | StopCmd;
+
 type MatchState = {
   mapId: string;
   slots: Slot[];
@@ -32,7 +40,7 @@ type MatchState = {
   started: boolean;
   ended: boolean;
   tick: number;
-  pending: MoveCmd[];
+  pending: PendingCmd[];
   reports: Record<string, string>;
 };
 
@@ -56,16 +64,19 @@ function pushShared(ctx: Ctx) {
   });
 }
 
-function parseMove(
-  playerId: string,
-  payload: unknown,
-): MoveCmd | null {
+function parseUnitIds(payload: unknown): string[] | null {
   if (!payload || typeof payload !== "object") return null;
   const body = payload as Record<string, unknown>;
   const unitIds = body.unitIds;
   if (!Array.isArray(unitIds) || unitIds.length === 0) return null;
   const ids = unitIds.filter((u) => typeof u === "string") as string[];
-  if (ids.length === 0) return null;
+  return ids.length > 0 ? ids : null;
+}
+
+function parseMove(playerId: string, payload: unknown): MoveCmd | null {
+  const ids = parseUnitIds(payload);
+  if (!ids) return null;
+  const body = payload as Record<string, unknown>;
   if (!Number.isInteger(body.x) || !Number.isInteger(body.y)) return null;
   return {
     type: "move",
@@ -74,6 +85,12 @@ function parseMove(
     x: body.x as number,
     y: body.y as number,
   };
+}
+
+function parseStop(playerId: string, payload: unknown): StopCmd | null {
+  const ids = parseUnitIds(payload);
+  if (!ids) return null;
+  return { type: "stop", playerId, unitIds: ids };
 }
 
 function emitTick(ctx: Ctx) {
@@ -162,6 +179,14 @@ function emitTick(ctx: Ctx) {
     if (type === "move") {
       if (!state.started) return;
       const cmd = parseMove(player.id, payload);
+      if (!cmd) return;
+      state.pending.push(cmd);
+      return;
+    }
+
+    if (type === "stop") {
+      if (!state.started) return;
+      const cmd = parseStop(player.id, payload);
       if (!cmd) return;
       state.pending.push(cmd);
       return;

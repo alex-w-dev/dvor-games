@@ -20,7 +20,8 @@ const sim = createSim(map, {
   slots: [{ slot: 0, playerId: "p1", color: "red" }],
 });
 const finish = map.zones.finish;
-for (let i = 0; i < 40; i++) {
+const maxTicks = map.width * map.height;
+for (let i = 0; i < maxTicks; i++) {
   applyTickPacket(sim, {
     n: i + 1,
     cmds:

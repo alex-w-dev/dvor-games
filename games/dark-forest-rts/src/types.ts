@@ -104,7 +104,13 @@ export type MoveCommand = {
   y: number;
 };
 
-export type TickCommand = MoveCommand;
+export type StopCommand = {
+  type: "stop";
+  playerId: string;
+  unitIds: string[];
+};
+
+export type TickCommand = MoveCommand | StopCommand;
 
 export type TickPacket = {
   n: number;

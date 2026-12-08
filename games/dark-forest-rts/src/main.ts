@@ -1,4 +1,5 @@
 import "./style.css";
+import { BattleFieldView } from "./battleFieldView";
 import { ARMY_COLORS, getArmyColor, isArmyColorId } from "./colors";
 import { getMap, listMaps } from "./maps/index";
 import {
@@ -45,6 +46,11 @@ type RoomView = {
 type Sdk = Awaited<ReturnType<typeof window.PlatformSDK.init>>;
 
 const CELL = 28;
+const CAM_SPEED = 14;
+const EDGE_SCROLL_PX = 28;
+const ZOOM_MIN = 0.45;
+const ZOOM_MAX = 2.2;
+const ZOOM_STEP = 1.12;
 const app = document.querySelector("#app");
 if (!app) throw new Error("#app missing");
 
@@ -82,6 +88,34 @@ let myColor: ArmyColorId = "red";
 let myReady = false;
 let sim: SimState | null = null;
 let selectedUnits = new Set<string>();
+/** Рамка выделения ЛКМ (как в Warcraft III). */
+let boxDrag: {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  shift: boolean;
+  moved: boolean;
+} | null = null;
+const BOX_CLICK_PX = 6;
+const MAX_PORTRAITS = 12;
+/** Камера в мировых пикселях (левый верх видимой области). */
+let camX = 0;
+let camY = 0;
+let camZoom = 1;
+let viewW = 1;
+let viewH = 1;
+const camKeys = new Set<string>();
+let camPan: {
+  pointerId: number;
+  lastX: number;
+  lastY: number;
+} | null = null;
+/** Курсор внутри окна матча (для edge-scroll по краю экрана). */
+let pointerInMatch = false;
+let pointerClientX = 0;
+let pointerClientY = 0;
 let reported = false;
 let expectTick = 0;
 let desynced = false;
@@ -110,7 +144,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 const lobbyScreen = el("section", "screen lobby-screen");
-const matchScreen = el("section", "screen hidden");
+const matchScreen = el("section", "screen match-screen hidden");
 root.append(lobbyScreen, matchScreen);
 
 lobbyScreen.innerHTML = `
@@ -151,18 +185,35 @@ lobbyScreen.innerHTML = `
 `;
 
 matchScreen.innerHTML = `
-  <div class="hud">
-    <div>
+  <div class="field-wrap"><div id="field-host"></div></div>
+  <header class="match-topbar">
+    <div class="match-topbar__left">
       <h1 id="match-title">Матч</h1>
       <p class="lead" id="match-goal"></p>
     </div>
-    <div>
+    <div class="match-topbar__right">
       <p class="status" id="match-status"></p>
       <p class="status" id="match-tick"></p>
     </div>
-  </div>
-  <div class="field-wrap"><canvas id="field" width="400" height="240"></canvas></div>
-  <p class="lead">ЛКМ — выбрать своих юнитов. ПКМ или второй клик по клетке — движение.</p>
+  </header>
+  <footer class="wc3-console">
+    <div class="wc3-panel wc3-panel--minimap">
+      <canvas id="minimap" width="160" height="160"></canvas>
+    </div>
+    <div class="wc3-panel wc3-panel--info">
+      <div class="sel-portraits" id="sel-portraits"></div>
+      <div class="sel-detail" id="sel-detail">
+        <div class="sel-empty" id="sel-empty">Нет выделения</div>
+        <div class="sel-body hidden" id="sel-body">
+          <div class="sel-name" id="sel-name"></div>
+          <div class="sel-meta" id="sel-meta"></div>
+        </div>
+      </div>
+    </div>
+    <div class="wc3-panel wc3-panel--commands">
+      <div class="cmd-grid" id="cmd-grid"></div>
+    </div>
+  </footer>
 `;
 
 const overlay = el("div", "overlay hidden");
@@ -185,13 +236,49 @@ const matchTitle = matchScreen.querySelector("#match-title") as HTMLHeadingEleme
 const matchGoal = matchScreen.querySelector("#match-goal") as HTMLParagraphElement;
 const matchStatus = matchScreen.querySelector("#match-status") as HTMLParagraphElement;
 const matchTick = matchScreen.querySelector("#match-tick") as HTMLParagraphElement;
-const canvas = matchScreen.querySelector("#field") as HTMLCanvasElement;
-const ctx2d = canvas.getContext("2d");
-if (!ctx2d) throw new Error("canvas unsupported");
+const fieldHost = matchScreen.querySelector("#field-host") as HTMLDivElement;
+const battleView = new BattleFieldView(CELL);
+let fieldUnbind: (() => void) | null = null;
+const fieldCanvas = () => battleView.canvas;
+const minimap = matchScreen.querySelector("#minimap") as HTMLCanvasElement;
+const minimapCtx = minimap.getContext("2d");
+if (!minimapCtx) throw new Error("minimap unsupported");
+const selPortraits = matchScreen.querySelector("#sel-portraits") as HTMLDivElement;
+const selEmpty = matchScreen.querySelector("#sel-empty") as HTMLDivElement;
+const selBody = matchScreen.querySelector("#sel-body") as HTMLDivElement;
+const selName = matchScreen.querySelector("#sel-name") as HTMLDivElement;
+const selMeta = matchScreen.querySelector("#sel-meta") as HTMLDivElement;
+const cmdGrid = matchScreen.querySelector("#cmd-grid") as HTMLDivElement;
 const overlayCard = overlay.querySelector("#overlay-card") as HTMLDivElement;
 const overlayTitle = overlay.querySelector("#overlay-title") as HTMLHeadingElement;
 const overlayText = overlay.querySelector("#overlay-text") as HTMLParagraphElement;
 const backLobbyBtn = overlay.querySelector("#back-lobby") as HTMLButtonElement;
+
+type PendingOrder = "move" | null;
+let pendingOrder: PendingOrder = null;
+
+type CmdDef = {
+  id: "move" | "stop";
+  label: string;
+  hotkey: string;
+  icon: string;
+};
+
+const UNIT_COMMANDS: CmdDef[] = [
+  {
+    id: "move",
+    label: "Движение",
+    hotkey: "M",
+    icon: `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3l6 6h-4v5h-4V9H6l6-6zm-5 14h10v2H7v-2z"/></svg>`,
+  },
+  {
+    id: "stop",
+    label: "Стоп",
+    hotkey: "S",
+    icon: `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1" fill="currentColor"/></svg>`,
+  },
+];
+const CMD_SLOTS = 12;
 
 function setLobbyStatus(text: string) {
   lobbyStatus.textContent = text;
@@ -199,6 +286,373 @@ function setLobbyStatus(text: string) {
 
 function setMatchStatus(text: string) {
   matchStatus.textContent = text;
+}
+
+function setPendingOrder(next: PendingOrder) {
+  pendingOrder = next;
+  matchScreen.classList.toggle("order-move", next === "move");
+  syncCommandUi();
+}
+
+function selectedUnitList() {
+  if (!sim) return [];
+  return sim.units.filter((u) => selectedUnits.has(u.id));
+}
+
+function syncSelectionUi() {
+  if (!sim) {
+    selPortraits.replaceChildren();
+    selEmpty.classList.remove("hidden");
+    selBody.classList.add("hidden");
+    syncCommandUi();
+    return;
+  }
+  const units = selectedUnitList();
+  selPortraits.replaceChildren();
+  for (const unit of units.slice(0, MAX_PORTRAITS)) {
+    const ownerId =
+      Object.entries(sim.slotByPlayer).find(([, slot]) => slot === unit.ownerSlot)?.[0] ||
+      "";
+    const typeName = sim.map.unitTypes[unit.type]?.name ?? unit.type;
+    const btn = el("button", "sel-portrait");
+    btn.type = "button";
+    btn.title = typeName;
+    btn.style.setProperty("--army", playerColor(ownerId));
+    btn.innerHTML = `<span class="sel-portrait__glyph">${typeName.slice(0, 1)}</span>`;
+    btn.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (ev.shiftKey) {
+        if (selectedUnits.has(unit.id) && selectedUnits.size > 1) {
+          selectedUnits.delete(unit.id);
+        } else {
+          selectedUnits.add(unit.id);
+        }
+      } else {
+        selectedUnits.clear();
+        selectedUnits.add(unit.id);
+      }
+      syncSelectionUi();
+    });
+    selPortraits.appendChild(btn);
+  }
+
+  if (units.length === 0) {
+    selEmpty.classList.remove("hidden");
+    selBody.classList.add("hidden");
+  } else {
+    selEmpty.classList.add("hidden");
+    selBody.classList.remove("hidden");
+    if (units.length === 1) {
+      const u = units[0];
+      const type = sim.map.unitTypes[u.type];
+      selName.textContent = type?.name ?? u.type;
+      selMeta.textContent = `Скорость ${type?.speed ?? "—"} · клетка ${u.x},${u.y}`;
+    } else {
+      const types = new Map<string, number>();
+      for (const u of units) {
+        const name = sim.map.unitTypes[u.type]?.name ?? u.type;
+        types.set(name, (types.get(name) ?? 0) + 1);
+      }
+      selName.textContent = `Отряд · ${units.length}`;
+      selMeta.textContent = [...types.entries()]
+        .map(([name, n]) => `${name} ×${n}`)
+        .join(" · ");
+    }
+  }
+  syncCommandUi();
+}
+
+function syncCommandUi() {
+  const hasSel = selectedUnits.size > 0;
+  for (const btn of cmdGrid.querySelectorAll<HTMLButtonElement>(".cmd-btn[data-cmd]")) {
+    const id = btn.dataset.cmd;
+    btn.disabled = !hasSel;
+    btn.classList.toggle("active", hasSel && id === pendingOrder);
+  }
+}
+
+function bindCommandGrid() {
+  cmdGrid.replaceChildren();
+  for (let i = 0; i < CMD_SLOTS; i++) {
+    const def = UNIT_COMMANDS[i];
+    const btn = el("button", def ? "cmd-btn" : "cmd-btn cmd-btn--empty");
+    btn.type = "button";
+    if (!def) {
+      btn.disabled = true;
+      cmdGrid.appendChild(btn);
+      continue;
+    }
+    btn.dataset.cmd = def.id;
+    btn.title = `${def.label} (${def.hotkey})`;
+    btn.innerHTML = `<span class="cmd-btn__icon">${def.icon}</span><span class="cmd-btn__key">${def.hotkey}</span>`;
+    btn.addEventListener("pointerdown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (btn.disabled || selectedUnits.size === 0) return;
+      if (def.id === "move") {
+        setPendingOrder(pendingOrder === "move" ? null : "move");
+        return;
+      }
+      if (def.id === "stop") {
+        setPendingOrder(null);
+        issueStop();
+      }
+    });
+    cmdGrid.appendChild(btn);
+  }
+  syncCommandUi();
+}
+
+function worldSize() {
+  if (!sim) return { w: 1, h: 1 };
+  return { w: sim.map.width * CELL, h: sim.map.height * CELL };
+}
+
+function visibleWorldSize() {
+  return { w: viewW / camZoom, h: viewH / camZoom };
+}
+
+function clampCamera() {
+  const { w, h } = worldSize();
+  const vis = visibleWorldSize();
+  const maxX = Math.max(0, w - vis.w);
+  const maxY = Math.max(0, h - vis.h);
+  camX = Math.min(maxX, Math.max(0, camX));
+  camY = Math.min(maxY, Math.max(0, camY));
+}
+
+function centerCameraOn(worldX: number, worldY: number) {
+  const vis = visibleWorldSize();
+  camX = worldX - vis.w / 2;
+  camY = worldY - vis.h / 2;
+  clampCamera();
+}
+
+function setCamZoom(next: number, anchorScreenX?: number, anchorScreenY?: number) {
+  const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
+  if (z === camZoom) {
+    clampCamera();
+    return;
+  }
+  const canvas = fieldCanvas();
+  const rect = canvas?.getBoundingClientRect();
+  const sx =
+    !rect || anchorScreenX == null || rect.width <= 0
+      ? viewW / 2
+      : ((anchorScreenX - rect.left) / rect.width) * viewW;
+  const sy =
+    !rect || anchorScreenY == null || rect.height <= 0
+      ? viewH / 2
+      : ((anchorScreenY - rect.top) / rect.height) * viewH;
+  const worldX = camX + sx / camZoom;
+  const worldY = camY + sy / camZoom;
+  camZoom = z;
+  camX = worldX - sx / camZoom;
+  camY = worldY - sy / camZoom;
+  clampCamera();
+}
+
+function focusCameraOnOwnUnits() {
+  if (!sim) return;
+  const slot = mySlot();
+  const units =
+    slot == null ? sim.units : sim.units.filter((u) => u.ownerSlot === slot);
+  if (units.length === 0) {
+    camX = 0;
+    camY = 0;
+    clampCamera();
+    return;
+  }
+  let sx = 0;
+  let sy = 0;
+  for (const u of units) {
+    sx += u.x * CELL + CELL / 2;
+    sy += u.y * CELL + CELL / 2;
+  }
+  centerCameraOn(sx / units.length, sy / units.length);
+}
+
+function resizeFieldCanvas() {
+  battleView.resize();
+  const size = battleView.size;
+  viewW = size.w;
+  viewH = size.h;
+  clampCamera();
+}
+
+function updateCamera() {
+  if (!sim) return;
+  let dx = 0;
+  let dy = 0;
+  if (camKeys.has("arrowleft")) dx -= 1;
+  if (camKeys.has("arrowright")) dx += 1;
+  if (camKeys.has("arrowup")) dy -= 1;
+  if (camKeys.has("arrowdown")) dy += 1;
+  // Как в WC3: край экрана, а не край «поля карты» под UI.
+  if (pointerInMatch && !boxDrag && !camPan && !pendingOrder) {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (pointerClientX <= EDGE_SCROLL_PX) dx -= 1;
+    if (pointerClientX >= w - EDGE_SCROLL_PX) dx += 1;
+    if (pointerClientY <= EDGE_SCROLL_PX) dy -= 1;
+    if (pointerClientY >= h - EDGE_SCROLL_PX) dy += 1;
+  }
+  if (dx !== 0 || dy !== 0) {
+    const len = Math.hypot(dx, dy) || 1;
+    const step = CAM_SPEED / camZoom;
+    camX += (dx / len) * step;
+    camY += (dy / len) * step;
+    clampCamera();
+  }
+}
+
+function drawMinimap() {
+  if (!sim || !minimapCtx) return;
+  const map = sim.map;
+  const pad = 2;
+  const cell = Math.max(
+    1,
+    Math.floor(
+      Math.min(
+        (minimap.clientWidth - pad * 2) / map.width,
+        (minimap.clientHeight - pad * 2) / map.height,
+      ),
+    ),
+  );
+  const w = map.width * cell;
+  const h = map.height * cell;
+  if (minimap.width !== w || minimap.height !== h) {
+    minimap.width = w;
+    minimap.height = h;
+  }
+  for (let y = 0; y < map.height; y++) {
+    for (let x = 0; x < map.width; x++) {
+      const blocked = map.tiles[y][x] !== ".";
+      minimapCtx.fillStyle = blocked ? "#1a2214" : "#3a4d2c";
+      minimapCtx.fillRect(x * cell, y * cell, cell, cell);
+    }
+  }
+  const zone = map.zones[map.outcome.zone];
+  if (zone) {
+    minimapCtx.fillStyle = "rgba(241, 196, 15, 0.4)";
+    minimapCtx.fillRect(zone.x * cell, zone.y * cell, zone.w * cell, zone.h * cell);
+  }
+  for (const unit of sim.units) {
+    const ownerId =
+      Object.entries(sim.slotByPlayer).find(([, slot]) => slot === unit.ownerSlot)?.[0] ||
+      "";
+    const cx = unit.x * cell + cell / 2;
+    const cy = unit.y * cell + cell / 2;
+    const r = Math.max(1.5, cell * 0.35);
+    minimapCtx.beginPath();
+    minimapCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    minimapCtx.fillStyle = playerColor(ownerId);
+    minimapCtx.fill();
+    if (selectedUnits.has(unit.id)) {
+      minimapCtx.lineWidth = 1.5;
+      minimapCtx.strokeStyle = "#fff";
+      minimapCtx.stroke();
+    }
+  }
+  const scaleX = w / (map.width * CELL);
+  const scaleY = h / (map.height * CELL);
+  const vis = visibleWorldSize();
+  minimapCtx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+  minimapCtx.lineWidth = 1;
+  minimapCtx.strokeRect(
+    camX * scaleX + 0.5,
+    camY * scaleY + 0.5,
+    Math.max(2, vis.w * scaleX - 1),
+    Math.max(2, vis.h * scaleY - 1),
+  );
+}
+
+/** CSS-бокс миникарты квадратный, bitmap карты — с letterbox (object-fit: contain). */
+function minimapContentRect(): {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+} | null {
+  const rect = minimap.getBoundingClientRect();
+  const bw = minimap.width;
+  const bh = minimap.height;
+  if (rect.width <= 0 || rect.height <= 0 || bw <= 0 || bh <= 0) return null;
+  const scale = Math.min(rect.width / bw, rect.height / bh);
+  const width = bw * scale;
+  const height = bh * scale;
+  return {
+    left: rect.left + (rect.width - width) / 2,
+    top: rect.top + (rect.height - height) / 2,
+    width,
+    height,
+  };
+}
+
+function minimapCellFromEvent(
+  ev: PointerEvent,
+  opts?: { clamp?: boolean },
+): { x: number; y: number } | null {
+  if (!sim) return null;
+  const content = minimapContentRect();
+  if (!content) return null;
+  let nx = (ev.clientX - content.left) / content.width;
+  let ny = (ev.clientY - content.top) / content.height;
+  if (opts?.clamp) {
+    nx = Math.min(1, Math.max(0, nx));
+    ny = Math.min(1, Math.max(0, ny));
+  } else if (nx < 0 || ny < 0 || nx > 1 || ny > 1) {
+    return null;
+  }
+  const x = Math.min(sim.map.width - 1, Math.max(0, Math.floor(nx * sim.map.width)));
+  const y = Math.min(sim.map.height - 1, Math.max(0, Math.floor(ny * sim.map.height)));
+  return { x, y };
+}
+
+function centerCameraFromMinimap(ev: PointerEvent, clamp = false) {
+  const cell = minimapCellFromEvent(ev, { clamp });
+  if (!cell) return false;
+  centerCameraOn(cell.x * CELL + CELL / 2, cell.y * CELL + CELL / 2);
+  return true;
+}
+
+let minimapCamDrag = false;
+
+function bindMinimap() {
+  minimap.addEventListener("contextmenu", (ev) => ev.preventDefault());
+  minimap.addEventListener("pointerdown", (ev) => {
+    if (!sim || sim.outcome || desynced) return;
+    if (ev.button === 0) {
+      if (!centerCameraFromMinimap(ev)) return;
+      minimapCamDrag = true;
+      minimap.setPointerCapture(ev.pointerId);
+      return;
+    }
+    if (ev.button === 2) {
+      const cell = minimapCellFromEvent(ev);
+      if (!cell || !sdk || selectedUnits.size === 0) return;
+      setPendingOrder(null);
+      issueMove(cell.x, cell.y);
+    }
+  });
+  minimap.addEventListener("pointermove", (ev) => {
+    if (!minimapCamDrag) return;
+    centerCameraFromMinimap(ev, true);
+  });
+  const endMinimapDrag = (ev: PointerEvent) => {
+    if (!minimapCamDrag) return;
+    if (ev.button != null && ev.button !== 0 && ev.type === "pointerup") return;
+    minimapCamDrag = false;
+    if (minimap.hasPointerCapture(ev.pointerId)) {
+      minimap.releasePointerCapture(ev.pointerId);
+    }
+  };
+  minimap.addEventListener("pointerup", endMinimapDrag);
+  minimap.addEventListener("pointercancel", endMinimapDrag);
+  minimap.addEventListener("lostpointercapture", () => {
+    minimapCamDrag = false;
+  });
 }
 
 function mapMeta(id: string): LobbyMapMeta | undefined {
@@ -804,6 +1258,9 @@ function showLobby() {
   overlay.classList.add("hidden");
   if (raf) cancelAnimationFrame(raf);
   raf = 0;
+  fieldUnbind?.();
+  fieldUnbind = null;
+  void battleView.destroy();
   syncLobbyStage();
 }
 
@@ -818,54 +1275,87 @@ function playerColor(playerId: string): string {
   return getArmyColor(sim.colorByPlayer[playerId] || "red").fill;
 }
 
-function drawField() {
-  if (!sim || !ctx2d) return;
-  const map = sim.map;
-  canvas.width = map.width * CELL;
-  canvas.height = map.height * CELL;
-  for (let y = 0; y < map.height; y++) {
-    for (let x = 0; x < map.width; x++) {
-      const blocked = map.tiles[y][x] !== ".";
-      ctx2d.fillStyle = blocked ? "#1a2214" : "#314226";
-      ctx2d.fillRect(x * CELL, y * CELL, CELL, CELL);
-      ctx2d.strokeStyle = "rgba(0,0,0,0.2)";
-      ctx2d.strokeRect(x * CELL, y * CELL, CELL, CELL);
+function loop() {
+  updateCamera();
+  resizeFieldCanvas();
+  battleView.setCamera(camX, camY, camZoom);
+  battleView.sync(sim, selectedUnits, boxDrag);
+  drawMinimap();
+  if (selectedUnits.size > 0) {
+    const units = selectedUnitList();
+    if (units.length === 1) {
+      const u = units[0];
+      const type = sim?.map.unitTypes[u.type];
+      selMeta.textContent = `Скорость ${type?.speed ?? "—"} · клетка ${u.x},${u.y}`;
     }
   }
-  const zone = map.zones[map.outcome.zone];
-  if (zone) {
-    ctx2d.fillStyle = "rgba(241, 196, 15, 0.28)";
-    ctx2d.fillRect(zone.x * CELL, zone.y * CELL, zone.w * CELL, zone.h * CELL);
-  }
-  for (const unit of sim.units) {
-    const ownerId =
-      Object.entries(sim.slotByPlayer).find(([, slot]) => slot === unit.ownerSlot)?.[0] ||
-      "";
-    const fill = playerColor(ownerId);
-    const cx = unit.x * CELL + CELL / 2;
-    const cy = unit.y * CELL + CELL / 2;
-    ctx2d.beginPath();
-    ctx2d.arc(cx, cy, CELL * 0.32, 0, Math.PI * 2);
-    ctx2d.fillStyle = fill;
-    ctx2d.fill();
-    ctx2d.lineWidth = selectedUnits.has(unit.id) ? 3 : 1;
-    ctx2d.strokeStyle = selectedUnits.has(unit.id) ? "#fff" : "#000";
-    ctx2d.stroke();
-  }
-}
-
-function loop() {
-  drawField();
   raf = requestAnimationFrame(loop);
 }
 
-function cellFromEvent(ev: MouseEvent): { x: number; y: number } | null {
+/** Экран → мировые пиксели. */
+function canvasPosFromEvent(ev: MouseEvent | PointerEvent): { x: number; y: number } | null {
   if (!sim) return null;
-  const rect = canvas.getBoundingClientRect();
-  const x = Math.floor(((ev.clientX - rect.left) / rect.width) * sim.map.width);
-  const y = Math.floor(((ev.clientY - rect.top) / rect.height) * sim.map.height);
+  return battleView.worldFromClient(ev.clientX, ev.clientY);
+}
+
+function cellFromCanvas(px: number, py: number): { x: number; y: number } | null {
+  if (!sim) return null;
+  const x = Math.floor(px / CELL);
+  const y = Math.floor(py / CELL);
   if (x < 0 || y < 0 || x >= sim.map.width || y >= sim.map.height) return null;
   return { x, y };
+}
+
+function cellFromEvent(ev: MouseEvent | PointerEvent): { x: number; y: number } | null {
+  const pos = canvasPosFromEvent(ev);
+  if (!pos) return null;
+  return cellFromCanvas(pos.x, pos.y);
+}
+
+function ownUnitAtCell(cellX: number, cellY: number, slot: number) {
+  if (!sim) return null;
+  return (
+    sim.units.find(
+      (u) => u.x === cellX && u.y === cellY && u.ownerSlot === slot,
+    ) ?? null
+  );
+}
+
+function ownUnitsInBox(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  slot: number,
+) {
+  if (!sim) return [];
+  const left = Math.min(x0, x1);
+  const right = Math.max(x0, x1);
+  const top = Math.min(y0, y1);
+  const bottom = Math.max(y0, y1);
+  return sim.units.filter((u) => {
+    if (u.ownerSlot !== slot) return false;
+    const cx = u.x * CELL + CELL / 2;
+    const cy = u.y * CELL + CELL / 2;
+    return cx >= left && cx <= right && cy >= top && cy <= bottom;
+  });
+}
+
+function issueMove(cellX: number, cellY: number) {
+  if (!sdk || selectedUnits.size === 0) return;
+  sdk.match.send("move", {
+    unitIds: [...selectedUnits],
+    x: cellX,
+    y: cellY,
+  });
+  setPendingOrder(null);
+}
+
+function issueStop() {
+  if (!sdk || selectedUnits.size === 0) return;
+  sdk.match.send("stop", {
+    unitIds: [...selectedUnits],
+  });
 }
 
 function mySlot(): number | null {
@@ -873,18 +1363,28 @@ function mySlot(): number | null {
   return sim.slotByPlayer[meId] ?? null;
 }
 
-function startSim(bootstrap: MatchBootstrap) {
+async function startSim(bootstrap: MatchBootstrap) {
   const map = getMap(bootstrap.mapId);
   sim = createSim(map, bootstrap);
   expectTick = 0;
   reported = false;
   desynced = false;
   selectedUnits.clear();
+  boxDrag = null;
+  camPan = null;
+  camZoom = 1;
+  setPendingOrder(null);
   matchTitle.textContent = map.title;
   matchGoal.textContent = map.goalText;
   setMatchStatus("Ожидание готовности…");
   matchTick.textContent = "";
+  syncSelectionUi();
   showMatch();
+  await battleView.mount(fieldHost);
+  bindFieldCanvas();
+  resizeFieldCanvas();
+  focusCameraOnOwnUnits();
+  battleView.setCamera(camX, camY, camZoom);
   if (raf) cancelAnimationFrame(raf);
   loop();
   pendingBootstrap = null;
@@ -948,43 +1448,158 @@ function onTickPacket(packet: TickPacket) {
   }
 }
 
-function bindCanvas() {
-  canvas.addEventListener("contextmenu", (ev) => ev.preventDefault());
-  canvas.addEventListener("mousedown", (ev) => {
-    if (!sim || sim.outcome || desynced || !sdk) return;
-    const cell = cellFromEvent(ev);
-    if (!cell) return;
-    const slot = mySlot();
-    if (slot == null) return;
+function bindFieldCanvas() {
+  const canvas = fieldCanvas();
+  if (!canvas) return;
+  fieldUnbind?.();
+  const ac = new AbortController();
+  fieldUnbind = () => ac.abort();
+  const opts: AddEventListenerOptions = { signal: ac.signal };
 
-    if (ev.button === 0) {
-      const hit = sim.units.find(
-        (u) => u.x === cell.x && u.y === cell.y && u.ownerSlot === slot,
-      );
-      if (hit) {
-        if (!ev.shiftKey) selectedUnits.clear();
-        selectedUnits.add(hit.id);
-        drawField();
+  canvas.addEventListener("contextmenu", (ev) => ev.preventDefault(), opts);
+
+  canvas.addEventListener(
+    "pointerdown",
+    (ev) => {
+      if (!sim || sim.outcome || desynced) return;
+      pointerInMatch = true;
+      pointerClientX = ev.clientX;
+      pointerClientY = ev.clientY;
+
+      if (ev.button === 1) {
+        camPan = { pointerId: ev.pointerId, lastX: ev.clientX, lastY: ev.clientY };
+        canvas.setPointerCapture(ev.pointerId);
         return;
       }
-      if (selectedUnits.size > 0) {
-        sdk.match.send("move", {
-          unitIds: [...selectedUnits],
-          x: cell.x,
-          y: cell.y,
-        });
+
+      if (!sdk) return;
+      const slot = mySlot();
+      if (slot == null) return;
+
+      if (ev.button === 2) {
+        if (pendingOrder) {
+          setPendingOrder(null);
+          return;
+        }
+        const cell = cellFromEvent(ev);
+        if (cell) issueMove(cell.x, cell.y);
+        return;
+      }
+
+      if (ev.button !== 0) return;
+
+      if (pendingOrder === "move") {
+        const cell = cellFromEvent(ev);
+        if (cell) issueMove(cell.x, cell.y);
+        return;
+      }
+
+      const pos = canvasPosFromEvent(ev);
+      if (!pos) return;
+      boxDrag = {
+        pointerId: ev.pointerId,
+        startX: pos.x,
+        startY: pos.y,
+        endX: pos.x,
+        endY: pos.y,
+        shift: ev.shiftKey,
+        moved: false,
+      };
+      canvas.setPointerCapture(ev.pointerId);
+    },
+    opts,
+  );
+
+  canvas.addEventListener(
+    "pointermove",
+    (ev) => {
+      pointerClientX = ev.clientX;
+      pointerClientY = ev.clientY;
+      if (camPan && camPan.pointerId === ev.pointerId) {
+        camX -= (ev.clientX - camPan.lastX) / camZoom;
+        camY -= (ev.clientY - camPan.lastY) / camZoom;
+        camPan.lastX = ev.clientX;
+        camPan.lastY = ev.clientY;
+        clampCamera();
+        return;
+      }
+      if (!boxDrag || boxDrag.pointerId !== ev.pointerId) return;
+      const pos = canvasPosFromEvent(ev);
+      if (!pos) return;
+      boxDrag.endX = pos.x;
+      boxDrag.endY = pos.y;
+      const dx = boxDrag.endX - boxDrag.startX;
+      const dy = boxDrag.endY - boxDrag.startY;
+      const clickWorld = BOX_CLICK_PX / camZoom;
+      if (!boxDrag.moved && dx * dx + dy * dy >= clickWorld * clickWorld) {
+        boxDrag.moved = true;
+      }
+    },
+    opts,
+  );
+
+  canvas.addEventListener(
+    "wheel",
+    (ev) => {
+      if (!sim || sim.outcome || desynced) return;
+      ev.preventDefault();
+      const factor = ev.deltaY > 0 ? 1 / ZOOM_STEP : ZOOM_STEP;
+      setCamZoom(camZoom * factor, ev.clientX, ev.clientY);
+    },
+    { passive: false, signal: ac.signal },
+  );
+
+  const finishPointer = (ev: PointerEvent) => {
+    if (camPan && camPan.pointerId === ev.pointerId) {
+      camPan = null;
+      if (canvas.hasPointerCapture(ev.pointerId)) {
+        canvas.releasePointerCapture(ev.pointerId);
       }
       return;
     }
-
-    if (ev.button === 2 && selectedUnits.size > 0) {
-      sdk.match.send("move", {
-        unitIds: [...selectedUnits],
-        x: cell.x,
-        y: cell.y,
-      });
+    if (!boxDrag || boxDrag.pointerId !== ev.pointerId) return;
+    const drag = boxDrag;
+    boxDrag = null;
+    if (canvas.hasPointerCapture(ev.pointerId)) {
+      canvas.releasePointerCapture(ev.pointerId);
     }
-  });
+    if (!sim || sim.outcome || desynced) return;
+    const slot = mySlot();
+    if (slot == null) return;
+
+    if (drag.moved) {
+      const hits = ownUnitsInBox(
+        drag.startX,
+        drag.startY,
+        drag.endX,
+        drag.endY,
+        slot,
+      );
+      if (!drag.shift) selectedUnits.clear();
+      for (const u of hits) selectedUnits.add(u.id);
+      syncSelectionUi();
+      return;
+    }
+
+    const cell = cellFromCanvas(drag.startX, drag.startY);
+    if (!cell) {
+      if (!drag.shift) selectedUnits.clear();
+      syncSelectionUi();
+      return;
+    }
+    const hit = ownUnitAtCell(cell.x, cell.y, slot);
+    if (hit) {
+      if (!drag.shift) selectedUnits.clear();
+      selectedUnits.add(hit.id);
+      syncSelectionUi();
+      return;
+    }
+    if (!drag.shift) selectedUnits.clear();
+    syncSelectionUi();
+  };
+
+  canvas.addEventListener("pointerup", finishPointer, opts);
+  canvas.addEventListener("pointercancel", finishPointer, opts);
 }
 
 function applyLobbyState(raw: unknown) {
@@ -1172,7 +1787,7 @@ function bindMatch() {
         fromHello ||
         pendingBootstrap ||
         readBootstrap(sdk?.match.getMatchData());
-      if (bootstrap) startSim(bootstrap);
+      if (bootstrap) void startSim(bootstrap);
       else setMatchStatus("Нет данных матча");
     }
   });
@@ -1212,6 +1827,9 @@ backLobbyBtn.addEventListener("click", async () => {
   desynced = false;
   pendingBootstrap = null;
   selectedUnits.clear();
+  boxDrag = null;
+  setPendingOrder(null);
+  syncSelectionUi();
   lobbyConnected = false;
   showLobby();
   setLobbyStatus("");
@@ -1229,8 +1847,56 @@ document.addEventListener("pointerdown", (ev) => {
 });
 
 startViewportWatch();
-bindCanvas();
+bindCommandGrid();
+bindMinimap();
+syncSelectionUi();
 showLobby();
+
+document.addEventListener("pointermove", (ev) => {
+  pointerClientX = ev.clientX;
+  pointerClientY = ev.clientY;
+  pointerInMatch = !matchScreen.classList.contains("hidden");
+});
+document.addEventListener("pointerleave", () => {
+  pointerInMatch = false;
+});
+window.addEventListener("blur", () => {
+  pointerInMatch = false;
+  camKeys.clear();
+});
+
+document.addEventListener("keydown", (ev) => {
+  if (isEditableTarget(ev.target)) return;
+  if (!sim || sim.outcome || desynced) return;
+  const key = ev.key.toLowerCase();
+  if (
+    key === "arrowleft" ||
+    key === "arrowright" ||
+    key === "arrowup" ||
+    key === "arrowdown"
+  ) {
+    camKeys.add(key);
+    ev.preventDefault();
+    return;
+  }
+  if (key === "escape") {
+    setPendingOrder(null);
+    return;
+  }
+  if (selectedUnits.size === 0) return;
+  if (key === "m") {
+    setPendingOrder(pendingOrder === "move" ? null : "move");
+    return;
+  }
+  if (key === "s") {
+    setPendingOrder(null);
+    issueStop();
+  }
+});
+
+document.addEventListener("keyup", (ev) => {
+  camKeys.delete(ev.key.toLowerCase());
+});
 
 async function boot() {
   if (!window.PlatformSDK) {
