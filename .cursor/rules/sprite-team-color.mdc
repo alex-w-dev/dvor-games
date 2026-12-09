@@ -1,0 +1,13 @@
+# Sprite team / dynamic color
+
+Канон подмены цвета команды (Warcraft-style) для 2D-спрайтов:
+
+- В `sheet.json` поле `dynamicColor?: "#rrggbb"` (ключ из датасета / админки).
+- Алгоритм и код: `@l-fight/dataset` → `remapCanvasDynamicColor` /
+  `remapImageDataDynamicColor`
+  (`lightborn-dataset/packages/dataset/src/utils/sprite-dynamic-color.ts`).
+- Ключ → ровно цвет команды; соседние оттенки (тени/блики) — со сдвигом
+  яркости. Свой фильтр/hue-shift в игре не писать — переиспользовать эти функции
+  (скопировать модуль в игру или зависеть от пакета).
+
+Применять в RTS (`dark-forest-rts`) и других играх с командным окрасом юнитов.
